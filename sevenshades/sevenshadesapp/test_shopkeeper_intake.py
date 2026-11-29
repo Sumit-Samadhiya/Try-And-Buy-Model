@@ -181,31 +181,26 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         self.assertEqual(ProductDetails.objects.get(sku='SH01-002-XL').price, 870)
         self.assertEqual(ShopkeeperIntakeItem.objects.filter(status='PUBLISHED').count(), 2)
 
-    @patch('sevenshadesapp.intake_ai.requests.post')
-    def test_studio_photo_falls_back_cleanly_on_429(self, mock_post):
-        class Fake429:
-            status_code = 429
-            text = 'quota exceeded'
-        mock_post.return_value = Fake429()
-        with override_settings(GEMINI_API_KEY='test-key'):
-            res = self.client.post('/api/intake_studio_photo', {
-                'maincategoryid': self.cat.id,
-                'subcategoryid': self.sub.id,
-                'icon': _fake_jpeg('raw_shop.jpg'),
-            })
+    def test_studio_photo_uses_local_polish_without_gemini(self):
+        res = self.client.post('/api/intake_studio_photo', {
+            'maincategoryid': self.cat.id,
+            'subcategoryid': self.sub.id,
+            'icon': _fake_jpeg('raw_shop.jpg'),
+        })
         self.assertEqual(res.status_code, 200)
         data = res.json()['data']
         self.assertEqual(data['studio_mode'], 'studio_polish')
         self.assertTrue(data['data_url'].startswith('data:image/jpeg;base64,'))
 
-    @patch('sevenshadesapp.intake_ai._call_idm_vton_gradio')
-    def test_photoshoot_generates_model_shots_and_requires_auth(self, mock_vton):
+    @patch('sevenshadesapp.intake_ai._call_idm_vton_space')
+    def test_photoshoot_transfers_outfit_and_rotates_mirrors(self, mock_idm):
         anon = self.client.__class__()
         self.assertEqual(anon.post('/api/intake_photoshoot', {'icon': _fake_jpeg('s.jpg')}).status_code, 401)
 
         buf = io.BytesIO()
         Image.new('RGB', (60, 80), color=(90, 50, 40)).save(buf, format='JPEG')
-        mock_vton.return_value = buf.getvalue()
+        # First call fails on primary mirror, succeeds cleanly on Nymbo mirror for both templates
+        mock_idm.side_effect = [RuntimeError('zerogpu_quota'), buf.getvalue(), buf.getvalue()]
 
         res = self.client.post('/api/intake_photoshoot', {
             'maincategoryid': self.cat.id,
@@ -219,7 +214,8 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         body = res.json()
         self.assertTrue(body['status'])
         self.assertEqual(len(body['data']['shots']), 2)
-        self.assertEqual(body['data']['shots'][0]['engine'], 'idm_vton')
+        self.assertEqual(body['data']['shots'][0]['engine'], 'nymbo_vton')
+        self.assertEqual(body['data']['shots'][1]['engine'], 'idm_vton')
         self.assertTrue(body['data']['shots'][0]['data_url'].startswith('data:image/jpeg;base64,'))
 
 
