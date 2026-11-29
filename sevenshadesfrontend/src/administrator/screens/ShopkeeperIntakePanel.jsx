@@ -27,6 +27,7 @@ import {
 } from '@mui/material';
 import { getData, postData, serverURL } from '../../services/FetchDjangoApiServices';
 import imageUrl from '../../services/imageUrl';
+import { createFreeStudioPhoto } from '../../services/studioPhotoProcessor';
 
 const QUICK_SIZES = ['Free Size', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 const STORAGE_KEY = 'doordrape_quick_intake_defaults';
@@ -70,8 +71,10 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
   const [sizeRows, setSizeRows] = useState([{ size: 'M', qty: '1' }, { size: 'L', qty: '1' }]);
   const [customSize, setCustomSize] = useState('');
   const [files, setFiles] = useState([]);
+  const [originalFiles, setOriginalFiles] = useState({});
   const [fileKey, setFileKey] = useState(0);
   const [polishingIndex, setPolishingIndex] = useState(null);
+  const [polishStatus, setPolishStatus] = useState('');
 
   // Staging filters, bulk selection & dialogs
   const [filterShopkeeper, setFilterShopkeeper] = useState('');
@@ -171,25 +174,64 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
 
   const removeFileAt = idx => {
     setFiles(prev => prev.filter((_, i) => i !== idx));
+    setOriginalFiles(prev => {
+      const next = {};
+      Object.entries(prev).forEach(([k, val]) => {
+        const num = Number(k);
+        if (num < idx) next[num] = val;
+        else if (num > idx) next[num - 1] = val;
+      });
+      return next;
+    });
+  };
+
+  const undoStudioAt = idx => {
+    const raw = originalFiles[idx];
+    if (!raw) return;
+    setFiles(prev => prev.map((f, i) => (i === idx ? raw : f)));
+    setOriginalFiles(prev => {
+      const next = { ...prev };
+      delete next[idx];
+      return next;
+    });
+    setSuccess('Restored original photo.');
   };
 
   const makeStudioPhoto = async idx => {
     const target = files[idx];
     if (!target || busy || polishingIndex !== null) return;
+    const sourceFile = originalFiles[idx] || target;
     setPolishingIndex(idx);
+    setPolishStatus('Starting free browser AI…');
     setError('');
     setSuccess('');
+
+    try {
+      const { file: studioFile } = await createFreeStudioPhoto(sourceFile, statusText => setPolishStatus(statusText));
+      setOriginalFiles(prev => ({ ...prev, [idx]: sourceFile }));
+      setFiles(prev => prev.map((f, i) => (i === idx ? studioFile : f)));
+      setPolishStatus('');
+      setPolishingIndex(null);
+      setSuccess('Free AI background removed & 4:5 Studio photo ready! Tap ↩ Undo if you prefer the original.');
+      return;
+    } catch {
+      // Fall back to server studio polish if browser WASM is blocked or unsupported.
+      setPolishStatus('Falling back to server studio polish…');
+    }
+
     const body = new FormData();
-    body.append('icon', target);
+    body.append('icon', sourceFile);
     if (maincategoryid) body.append('maincategoryid', maincategoryid);
     if (subcategoryid) body.append('subcategoryid', subcategoryid);
     const res = await postData('intake_studio_photo', body);
+    setPolishStatus('');
     setPolishingIndex(null);
     if (res?.status && res.data?.data_url) {
       const blob = await (await fetch(res.data.data_url)).blob();
       const ext = res.data.mime_type === 'image/png' ? 'png' : 'jpg';
-      const baseName = target.name.replace(/\.[^.]+$/, '') || 'studio';
+      const baseName = sourceFile.name.replace(/\.[^.]+$/, '') || 'studio';
       const enhancedFile = new File([blob], `${baseName}_studio.${ext}`, { type: res.data.mime_type || 'image/jpeg' });
+      setOriginalFiles(prev => ({ ...prev, [idx]: sourceFile }));
       setFiles(prev => prev.map((f, i) => (i === idx ? enhancedFile : f)));
       setSuccess(res.data.notice || 'Studio photo ready.');
     } else {
@@ -280,6 +322,7 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
       setDescription('');
       setColor('');
       setFiles([]);
+      setOriginalFiles({});
       setFileKey(k => k + 1);
       loadIntake();
     } else {
@@ -622,15 +665,21 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                   </Stack>
                 </Stack>
 
+                {polishStatus && (
+                  <Alert severity="info" sx={{ py: 0.5 }}>
+                    {polishStatus}
+                  </Alert>
+                )}
+
                 {previews.length > 0 && (
                   <Stack direction="row" gap={1.5} flexWrap="wrap">
                     {previews.map((url, idx) => (
-                      <Box key={url + idx} sx={{ position: 'relative', width: 92 }}>
+                      <Box key={url + idx} sx={{ position: 'relative', width: 96 }}>
                         <Box
                           component="img"
                           src={url}
                           alt={`Capture ${idx + 1}`}
-                          sx={{ width: 92, height: 112, objectFit: 'cover', borderRadius: 1.5, border: '1px solid #cbd5e1', display: 'block' }}
+                          sx={{ width: 96, height: 116, objectFit: 'cover', borderRadius: 1.5, border: '1px solid #cbd5e1', display: 'block' }}
                         />
                         <IconButton
                           size="small"
@@ -660,6 +709,17 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                         >
                           {polishingIndex === idx ? 'Polishing…' : '🪄 Studio'}
                         </Button>
+                        {originalFiles[idx] && (
+                          <Button
+                            size="small"
+                            variant="text"
+                            onClick={() => undoStudioAt(idx)}
+                            disabled={busy || polishingIndex !== null}
+                            sx={{ width: '100%', fontSize: 11, py: 0, minHeight: 22 }}
+                          >
+                            ↩ Undo
+                          </Button>
+                        )}
                       </Box>
                     ))}
                   </Stack>

@@ -2,11 +2,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ShopkeeperIntakePanel from './ShopkeeperIntakePanel';
 import { getData, postData } from '../../services/FetchDjangoApiServices';
+import { createFreeStudioPhoto } from '../../services/studioPhotoProcessor';
 
 jest.mock('../../services/FetchDjangoApiServices', () => ({
   getData: jest.fn(),
   postData: jest.fn(),
   serverURL: 'http://localhost:8000',
+}));
+
+jest.mock('../../services/studioPhotoProcessor', () => ({
+  createFreeStudioPhoto: jest.fn(),
 }));
 
 const catalog = {
@@ -73,6 +78,16 @@ test('supports separate camera and gallery inputs plus immediate photo removal',
 
   fireEvent.change(galInput, { target: { files: [new File(['img'], 'shirt1.jpg', { type: 'image/jpeg' })] } });
   expect(await screen.findByAltText('Capture 1')).toBeInTheDocument();
+
+  createFreeStudioPhoto.mockResolvedValue({
+    file: new File(['studio'], 'shirt1_studio.jpg', { type: 'image/jpeg' }),
+    mode: 'browser_ai',
+  });
+  fireEvent.click(screen.getByRole('button', { name: /Studio/i }));
+  await waitFor(() => expect(createFreeStudioPhoto).toHaveBeenCalled());
+  expect(await screen.findByRole('button', { name: /Undo/i })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Undo/i }));
+  expect(screen.queryByRole('button', { name: /Undo/i })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByLabelText('Remove photo 1'));
   expect(screen.queryByAltText('Capture 1')).not.toBeInTheDocument();
