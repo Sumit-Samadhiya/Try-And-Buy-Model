@@ -193,8 +193,9 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         self.assertTrue(data['data_url'].startswith('data:image/jpeg;base64,'))
 
     @patch('sevenshadesapp.intake_ai._call_idm_vton_space')
+    @patch('sevenshadesapp.intake_ai._call_fashn_vton_space')
     @patch('sevenshadesapp.intake_ai._call_kolors_gradio')
-    def test_photoshoot_transfers_outfit_and_rotates_mirrors(self, mock_kolors, mock_idm):
+    def test_photoshoot_transfers_outfit_and_rotates_mirrors(self, mock_kolors, mock_fashn, mock_idm):
         anon = self.client.__class__()
         self.assertEqual(anon.post('/api/intake_photoshoot', {'icon': _fake_jpeg('s.jpg')}).status_code, 401)
 
@@ -221,9 +222,9 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         self.assertEqual(body['data']['shots'][0]['engine'], 'kolors')
         self.assertTrue(body['data']['shots'][0]['data_url'].startswith('data:image/jpeg;base64,'))
 
-        # 2) If Kolors fails on models mode, rotates cleanly to IDM-VTON / Nymbo mirrors
+        # 2) If Kolors fails on models mode, rotates cleanly to FASHN VTON / IDM-VTON mirrors
         mock_kolors.side_effect = [RuntimeError('kolors_queue_full')]
-        mock_idm.side_effect = [RuntimeError('zerogpu_quota'), img_bytes]
+        mock_fashn.side_effect = [RuntimeError('zerogpu_quota'), img_bytes]
         res2 = self.client.post('/api/intake_photoshoot', {
             'maincategoryid': self.cat.id,
             'subcategoryid': self.sub.id,
@@ -234,6 +235,19 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
             'icon': _fake_jpeg('sweater2.jpg'),
         })
         self.assertEqual(res2.status_code, 200)
-        self.assertEqual(res2.json()['data']['shots'][0]['engine'], 'nymbo_vton')
+        self.assertEqual(res2.json()['data']['shots'][0]['engine'], 'fashn_vton_mirror')
+        mock_idm.assert_not_called()
+
+        # 3) Ethnic women kurti picks woman_ethnic template automatically
+        mock_kolors.side_effect = [img_bytes]
+        res3 = self.client.post('/api/intake_photoshoot', {
+            'category_name': 'Women',
+            'subcategory_name': 'Kurti',
+            'shot_mode': 'models',
+            'shot_count': 1,
+            'icon': _fake_jpeg('kurti.jpg'),
+        })
+        self.assertEqual(res3.status_code, 200)
+        self.assertEqual(res3.json()['data']['shots'][0]['id'], 'woman_ethnic')
 
 

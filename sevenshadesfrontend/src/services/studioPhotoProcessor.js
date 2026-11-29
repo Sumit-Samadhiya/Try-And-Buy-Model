@@ -1,8 +1,8 @@
 /**
  * 100% Free Client-Side E-Commerce Studio Photo Processor.
  * Uses @imgly/background-removal (ONNX WASM/WebGPU in browser) + HTML5 Canvas
- * to remove messy backgrounds, balance shop lighting, straighten tilt, and compose
- * garments onto 4:5 e-commerce studio scenes — zero server cost or watermarks.
+ * to strip messy backgrounds, sample background lighting for color-accurate white balance,
+ * straighten tilt, and compose garments onto 4:5 studio scenes with multiply contact shadows.
  */
 
 const CANVAS_W = 960;
@@ -29,6 +29,7 @@ export const DEFAULT_STUDIO_OPTIONS = {
   fitRatio: 0.80,
   autoWhiteBalance: true,
   badgeText: '',
+  wbGains: null,
 };
 
 function loadImage(src) {
@@ -85,20 +86,47 @@ function findAlphaBounds(ctx, w, h) {
   };
 }
 
-function applyAutoWhiteBalance(ctx, bounds) {
+/**
+ * Sample ambient lighting ONLY from background pixels (alpha < 20) of the original photo,
+ * so bright red/yellow/emerald garments keep their true fabric dye without grey-world color shift.
+ */
+async function computeBackgroundWhiteBalance(sourceBlob, cutoutBlob) {
+  const srcUrl = URL.createObjectURL(sourceBlob);
+  const cutUrl = URL.createObjectURL(cutoutBlob);
   try {
-    const imgData = ctx.getImageData(bounds.x, bounds.y, bounds.w, bounds.h);
-    const data = imgData.data;
+    const [srcImg, cutImg] = await Promise.all([loadImage(srcUrl), loadImage(cutUrl)]);
+    const sw = 180;
+    const sh = Math.max(60, Math.round((srcImg.height / Math.max(1, srcImg.width)) * sw));
+
+    const sCanvas = document.createElement('canvas');
+    sCanvas.width = sw;
+    sCanvas.height = sh;
+    const sCtx = sCanvas.getContext('2d', { willReadFrequently: true });
+    sCtx.drawImage(srcImg, 0, 0, sw, sh);
+
+    const cCanvas = document.createElement('canvas');
+    cCanvas.width = sw;
+    cCanvas.height = sh;
+    const cCtx = cCanvas.getContext('2d', { willReadFrequently: true });
+    cCtx.drawImage(cutImg, 0, 0, sw, sh);
+
+    const sData = sCtx.getImageData(0, 0, sw, sh).data;
+    const cData = cCtx.getImageData(0, 0, sw, sh).data;
+
     let sumR = 0, sumG = 0, sumB = 0, count = 0;
-    for (let i = 0; i < data.length; i += 16) {
-      if (data[i + 3] > 48) {
-        sumR += data[i];
-        sumG += data[i + 1];
-        sumB += data[i + 2];
-        count += 1;
+    for (let i = 0; i < sData.length; i += 4) {
+      if (cData[i + 3] < 20) {
+        const r = sData[i], g = sData[i + 1], b = sData[i + 2];
+        const luma = (r + g + b) / 3;
+        if (luma > 35 && luma < 245) {
+          sumR += r;
+          sumG += g;
+          sumB += b;
+          count += 1;
+        }
       }
     }
-    if (count < 25) return;
+    if (count < 40) return null;
 
     const avgR = sumR / count;
     const avgG = sumG / count;
@@ -106,17 +134,33 @@ function applyAutoWhiteBalance(ctx, bounds) {
     const avgLuma = (avgR + avgG + avgB) / 3;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-    // Gentle grey-world blend (40%) so colored shirts stay accurate while yellow tube-light casts soften.
-    const gainR = 1 + (clamp(avgLuma / Math.max(20, avgR), 0.90, 1.12) - 1) * 0.4;
-    const gainG = 1 + (clamp(avgLuma / Math.max(20, avgG), 0.90, 1.12) - 1) * 0.4;
-    const gainB = 1 + (clamp(avgLuma / Math.max(20, avgB), 0.90, 1.12) - 1) * 0.4;
-    const lift = avgLuma < 95 ? clamp((105 - avgLuma) * 0.25, 0, 16) : 0;
+    return {
+      r: 1 + (clamp(avgLuma / Math.max(25, avgR), 0.88, 1.14) - 1) * 0.55,
+      g: 1 + (clamp(avgLuma / Math.max(25, avgG), 0.88, 1.14) - 1) * 0.55,
+      b: 1 + (clamp(avgLuma / Math.max(25, avgB), 0.88, 1.14) - 1) * 0.55,
+      lift: avgLuma < 115 ? clamp((125 - avgLuma) * 0.2, 0, 14) : 0,
+    };
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(srcUrl);
+    URL.revokeObjectURL(cutUrl);
+  }
+}
+
+function applyWhiteBalanceGains(ctx, bounds, gains) {
+  if (!gains) return;
+  try {
+    const imgData = ctx.getImageData(bounds.x, bounds.y, bounds.w, bounds.h);
+    const data = imgData.data;
+    const clampByte = v => (v < 0 ? 0 : v > 255 ? 255 : v);
+    const { r: gr, g: gg, b: gb, lift = 0 } = gains;
 
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] > 10) {
-        data[i] = clamp(Math.round(data[i] * gainR + lift), 0, 255);
-        data[i + 1] = clamp(Math.round(data[i + 1] * gainG + lift), 0, 255);
-        data[i + 2] = clamp(Math.round(data[i + 2] * gainB + lift), 0, 255);
+        data[i] = clampByte(Math.round(data[i] * gr + lift));
+        data[i + 1] = clampByte(Math.round(data[i + 1] * gg + lift));
+        data[i + 2] = clampByte(Math.round(data[i + 2] * gb + lift));
       }
     }
     ctx.putImageData(imgData, bounds.x, bounds.y);
@@ -149,7 +193,6 @@ function drawBackdrop(ctx, backdropId) {
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-  // Subtle floor horizon depth for editorial & concrete studio scenes.
   if (backdropId === 'cool_concrete' || backdropId === 'boutique_linen') {
     ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.035)';
@@ -164,15 +207,14 @@ export async function composeStudioEcomPhoto(cutoutBlob, originalName = 'garment
   try {
     const img = await loadImage(url);
 
-    // Draw cutout onto temp canvas to trim transparent margins & optionally auto-balance lighting.
     const tmp = document.createElement('canvas');
     tmp.width = img.width;
     tmp.height = img.height;
     const tCtx = tmp.getContext('2d', { willReadFrequently: true });
     tCtx.drawImage(img, 0, 0);
     const bounds = findAlphaBounds(tCtx, tmp.width, tmp.height);
-    if (opts.autoWhiteBalance) {
-      applyAutoWhiteBalance(tCtx, bounds);
+    if (opts.autoWhiteBalance && opts.wbGains) {
+      applyWhiteBalanceGains(tCtx, bounds, opts.wbGains);
     }
 
     const out = document.createElement('canvas');
@@ -181,7 +223,6 @@ export async function composeStudioEcomPhoto(cutoutBlob, originalName = 'garment
     const ctx = out.getContext('2d');
     drawBackdrop(ctx, opts.backdrop);
 
-    // Compute scale considering rotation angle so no garment edge gets clipped.
     const rad = ((Number(opts.rotateDeg) || 0) * Math.PI) / 180;
     const absCos = Math.abs(Math.cos(rad));
     const absSin = Math.abs(Math.sin(rad));
@@ -199,18 +240,19 @@ export async function composeStudioEcomPhoto(cutoutBlob, originalName = 'garment
     const centerY = CANVAS_H / 2 - 12;
     const visualBottomY = centerY + (rotH * fitScale) / 2;
 
-    // Grounded soft floor shadow ellipse below garment.
+    // Grounded soft floor contact shadow blended with multiply so studio surfaces look realistic.
     ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
     const floorRadiusX = Math.max(60, (rotW * fitScale) * 0.44);
     const floorGrad = ctx.createRadialGradient(
       centerX, visualBottomY + 18, 12,
       centerX, visualBottomY + 18, floorRadiusX
     );
-    floorGrad.addColorStop(0, 'rgba(15, 23, 42, 0.16)');
-    floorGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    floorGrad.addColorStop(0, 'rgba(30, 41, 59, 0.18)');
+    floorGrad.addColorStop(1, 'rgba(30, 41, 59, 0)');
     ctx.fillStyle = floorGrad;
     ctx.beginPath();
-    ctx.ellipse(centerX, visualBottomY + 18, floorRadiusX, 26, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, visualBottomY + 18, floorRadiusX, 24, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -227,7 +269,6 @@ export async function composeStudioEcomPhoto(cutoutBlob, originalName = 'garment
     ctx.drawImage(tmp, bounds.x, bounds.y, bounds.w, bounds.h, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
 
-    // Optional clean e-commerce brand stamp in bottom corner.
     if (opts.badgeText) {
       ctx.save();
       ctx.font = '700 20px system-ui, -apple-system, sans-serif';
@@ -277,7 +318,10 @@ export async function createFreeStudioPhoto(file, onStatus, options = {}) {
     },
   });
 
-  if (onStatus) onStatus('Creating 4:5 e-commerce studio photo…');
-  const studioFile = await composeStudioEcomPhoto(cutoutBlob, file.name, options);
-  return { file: studioFile, cutoutBlob, mode: 'browser_ai' };
+  if (onStatus) onStatus('Balancing shop light & 4:5 studio frame…');
+  const wbGains = options.autoWhiteBalance !== false
+    ? await computeBackgroundWhiteBalance(prepared, cutoutBlob)
+    : null;
+  const studioFile = await composeStudioEcomPhoto(cutoutBlob, file.name, { ...options, wbGains });
+  return { file: studioFile, cutoutBlob, wbGains, mode: 'browser_ai' };
 }

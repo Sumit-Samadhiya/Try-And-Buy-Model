@@ -182,24 +182,46 @@ def _normalize_jpeg_bytes(raw_bytes, max_side=1200, quality=90):
     return out.getvalue()
 
 
-def _pick_studio_templates(category_name='', model_gender='auto', shot_count=3, shot_mode='all') -> List[Dict[str, object]]:
+def _pick_studio_templates(
+    category_name='',
+    subcategory_name='',
+    product_name='',
+    model_gender='auto',
+    shot_count=3,
+    shot_mode='all',
+) -> List[Dict[str, object]]:
     gender = (model_gender or 'auto').strip().lower()
     mode = (shot_mode or 'all').strip().lower()
-    cat = (category_name or '').strip().lower()
+    text = f"{category_name} {subcategory_name} {product_name}".strip().lower()
     is_women = gender == 'women' or (
-        gender == 'auto' and any(k in cat for k in ('women', 'woman', 'girl', 'ladies', 'saree', 'kurti', 'dress'))
+        gender == 'auto' and any(k in text for k in ('women', 'woman', 'girl', 'ladies', 'saree', 'kurti', 'kurta', 'anarkali', 'salwar', 'dress'))
     )
+    is_ethnic = any(k in text for k in ('kurti', 'kurta', 'saree', 'ethnic', 'anarkali', 'salwar', 'lehenga', 'dupatta'))
+    is_casual = any(k in text for k in ('tee', 't-shirt', 'tshirt', 'casual', 'hoodie', 'jacket', 'denim', 'oversized', 'polo'))
+
     ghost_tpl = {'id': 'mannequin_ghost', 'label': '3D Ghost Mannequin', 'path': STUDIO_TEMPLATE_DIR / 'mannequin_front.jpg', 'ghost': True}
     if is_women:
+        first_women = (
+            {'id': 'woman_ethnic', 'label': 'Model Ethnic', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_ethnic.jpg', 'ghost': False}
+            if is_ethnic and (STUDIO_TEMPLATE_DIR / 'woman_studio_ethnic.jpg').exists()
+            else {'id': 'woman_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_front.jpg', 'ghost': False}
+        )
         model_tpls = [
-            {'id': 'woman_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_front.jpg', 'ghost': False},
+            first_women,
             {'id': 'woman_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_editorial.jpg', 'ghost': False},
         ]
     else:
-        model_tpls = [
-            {'id': 'man_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_front.jpg', 'ghost': False},
-            {'id': 'man_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_editorial.jpg', 'ghost': False},
-        ]
+        first_men = (
+            {'id': 'man_casual', 'label': 'Model Casual', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_casual.jpg', 'ghost': False}
+            if is_casual and (STUDIO_TEMPLATE_DIR / 'man_studio_casual.jpg').exists()
+            else {'id': 'man_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_front.jpg', 'ghost': False}
+        )
+        second_men = (
+            {'id': 'man_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_front.jpg', 'ghost': False}
+            if first_men['id'] == 'man_casual'
+            else {'id': 'man_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_editorial.jpg', 'ghost': False}
+        )
+        model_tpls = [first_men, second_men]
 
     if mode == 'ghost':
         candidates = [ghost_tpl]
@@ -211,6 +233,17 @@ def _pick_studio_templates(category_name='', model_gender='auto', shot_count=3, 
     existing = [c for c in candidates if c['path'].exists()]
     count = max(1, min(3, int(shot_count or 3)))
     return existing[:count]
+
+
+def _pick_hf_tokens() -> List[str]:
+    raw_multi = getattr(settings, 'HF_TOKENS', '') or os.environ.get('HF_TOKENS', '')
+    raw_single = getattr(settings, 'HF_TOKEN', '') or os.environ.get('HF_TOKEN', '')
+    tokens = []
+    for chunk in f"{raw_multi},{raw_single}".split(','):
+        tok = chunk.strip()
+        if tok and tok not in tokens:
+            tokens.append(tok)
+    return tokens
 
 
 def _extract_ghost_garment(res_bytes, tpl_bytes, is_upper=True):
@@ -285,39 +318,49 @@ def _extract_ghost_garment(res_bytes, tpl_bytes, is_upper=True):
         if not len(ys_g) or not len(xs_g):
             return _normalize_jpeg_bytes(res_bytes)
 
-        # Textured curved inner back-collar bridge so open collar looks hollow in 3D
+        # Flipped & depth-shaded inner collar reflection so open collar shows realistic 3D inside lining
         top_y = int(ys_g.min())
         neck_band_h = int(H * 0.165)
         x_lo, x_hi = int(W * 0.35), int(W * 0.65)
-        collar_sample = b[top_y:min(H, top_y + neck_band_h), x_lo:x_hi]
-        collar_smask = clean_m[top_y:min(H, top_y + neck_band_h), x_lo:x_hi]
-        valid_samples = collar_sample[collar_smask]
-        if len(valid_samples) > 40:
-            rng = np.random.default_rng(7)
-            for dy in range(6, min(neck_band_h, H - top_y)):
-                yy = top_y + dy
-                row_x = np.where(clean_m[yy, x_lo:x_hi])[0]
-                if len(row_x) >= 2:
-                    gaps = np.where(np.diff(row_x) > 8)[0]
-                    if len(gaps) > 0:
-                        g0 = x_lo + int(row_x[gaps[0]])
-                        g1 = x_lo + int(row_x[gaps[0] + 1])
-                        span = g1 - g0
-                        if span > 8:
-                            mid_x = (g0 + g1) / 2.0
-                            xs_line = np.arange(g0, g1)
-                            norm_x = (xs_line - mid_x) / max(1.0, span / 2.0)
-                            arch_y = top_y + 12 + 10 * (norm_x ** 2)
-                            keep_cols = yy >= arch_y
-                            if keep_cols.any():
-                                cols = xs_line[keep_cols]
-                                nx = norm_x[keep_cols]
-                                picked = valid_samples[rng.integers(0, len(valid_samples), size=len(cols))].astype(np.float32)
-                                shade = (0.48 + 0.18 * (nx ** 2) + 0.10 * (dy / max(1, neck_band_h)))[:, None]
-                                res_arr[yy, cols] = np.clip(picked * shade, 14, 195).astype(np.uint8)
-                                clean_m[yy, cols] = True
+        for dy in range(6, min(neck_band_h, H - top_y)):
+            yy = top_y + dy
+            row_x = np.where(clean_m[yy, x_lo:x_hi])[0]
+            if len(row_x) >= 2:
+                gaps = np.where(np.diff(row_x) > 8)[0]
+                if len(gaps) > 0:
+                    g0 = x_lo + int(row_x[gaps[0]])
+                    g1 = x_lo + int(row_x[gaps[0] + 1])
+                    span = g1 - g0
+                    if span > 8:
+                        mid_x = (g0 + g1) / 2.0
+                        xs_line = np.arange(g0, g1)
+                        norm_x = (xs_line - mid_x) / max(1.0, span / 2.0)
+                        arch_y = top_y + 12 + 10 * (norm_x ** 2)
+                        keep_cols = yy >= arch_y
+                        if keep_cols.any():
+                            cols = xs_line[keep_cols]
+                            nx = norm_x[keep_cols]
+                            # Sample mirrored actual collar fabric pixels vertically below gap bottom when possible
+                            src_y = min(H - 1, yy + max(18, int(neck_band_h * 0.72) - dy))
+                            src_x = np.where(clean_m[src_y, x_lo:x_hi], np.arange(x_lo, x_hi), -1)
+                            valid_sx = src_x[src_x >= 0]
+                            if len(valid_sx) > 0:
+                                mapped = valid_sx[np.clip(((cols - g0) / max(1, span) * len(valid_sx)).astype(int), 0, len(valid_sx) - 1)]
+                                fabric = b[src_y, mapped].astype(np.float32)
+                            else:
+                                fabric = b[min(H - 1, yy), np.clip(cols, 0, W - 1)].astype(np.float32)
+                            shade = (0.58 - 0.16 * (dy / max(1, neck_band_h)) + 0.14 * (nx ** 2))[:, None]
+                            res_arr[yy, cols] = np.clip(fabric * shade, 14, 185).astype(np.uint8)
+                            clean_m[yy, cols] = True
 
-        soft = Image.fromarray(clean_m.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(1.2))
+        # Smooth anti-halo border band: suppress bright edge fringe against mannequin light grey
+        eroded = np.asarray(Image.fromarray(clean_m.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(3))) > 128
+        edge_band = clean_m & (~eroded)
+        luma_b = res_arr.astype(np.float32).mean(axis=2)
+        halo = edge_band & (luma_b > 205) & (diff < 52)
+        clean_m[halo] = False
+
+        soft = Image.fromarray(clean_m.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(1.1))
         s_arr = np.asarray(soft, dtype=np.float32) / 255.0
         white = np.full_like(res_arr, 255, dtype=np.float32)
         comp = res_arr.astype(np.float32) * s_arr[..., None] + white * (1.0 - s_arr[..., None])
@@ -510,28 +553,31 @@ def _call_kolors_gradio(person_bytes, garment_bytes, timeout_sec=110):
     raise RuntimeError('kolors_no_complete')
 
 
-def _call_ootd_gradio(person_bytes, garment_bytes, hf_token='', timeout_sec=80):
-    base_url = 'https://levihsu-ootdiffusion.hf.space'
+def _call_fashn_vton_space(base_url, person_bytes, garment_bytes, garment_type='upper_body', hf_token='', timeout_sec=80):
     headers = {'Authorization': f'Bearer {hf_token}'} if hf_token else {}
     p_path, g_path = _upload_gradio_pair(base_url, '/gradio_api', person_bytes, garment_bytes, headers)
+    cat_map = {'lower_body': 'bottoms', 'dresses': 'one-pieces'}
+    fashn_cat = cat_map.get(garment_type, 'tops')
     call_res = requests.post(
-        f'{base_url}/gradio_api/call/process_hd',
+        f'{base_url}/gradio_api/call/try_on',
         headers=headers,
         json={
             'data': [
                 {'path': p_path, 'meta': {'_type': 'gradio.FileData'}},
                 {'path': g_path, 'meta': {'_type': 'gradio.FileData'}},
-                1,
-                22,
-                2.2,
+                fashn_cat,
+                'flat-lay',
+                32,
+                1.5,
                 42,
+                True,
             ]
         },
         timeout=20,
     )
     call_res.raise_for_status()
     eid = call_res.json()['event_id']
-    sse = requests.get(f'{base_url}/gradio_api/call/process_hd/{eid}', headers=headers, stream=True, timeout=timeout_sec)
+    sse = requests.get(f'{base_url}/gradio_api/call/try_on/{eid}', headers=headers, stream=True, timeout=timeout_sec)
     return _consume_gradio_sse(sse, f'{base_url}/gradio_api', headers)
 
 
@@ -556,22 +602,26 @@ def generate_ecommerce_photoshoot(
     garment_type = _pick_garment_type(category_name, subcategory_name)
     templates = _pick_studio_templates(
         category_name=category_name,
+        subcategory_name=subcategory_name,
+        product_name=product_name,
         model_gender=model_gender,
         shot_count=shot_count,
         shot_mode=shot_mode,
     )
-    hf_token = (getattr(settings, 'HF_TOKEN', '') or os.environ.get('HF_TOKEN', '')).strip()
+    hf_tokens = _pick_hf_tokens()
 
-    engines = [
-        ('kolors', lambda p: _call_kolors_gradio(p, image_bytes)),
-        ('idm_vton', lambda p: _call_idm_vton_space('https://yisol-idm-vton.hf.space', p, image_bytes, garment_des, hf_token=hf_token)),
-        ('nymbo_vton', lambda p: _call_idm_vton_space('https://nymbo-virtual-try-on.hf.space', p, image_bytes, garment_des, hf_token=hf_token)),
-        ('leffa', lambda p: _call_leffa_gradio(p, image_bytes, garment_type=garment_type, hf_token=hf_token)),
-        ('ootdiffusion', lambda p: _call_ootd_gradio(p, image_bytes, hf_token=hf_token)),
-    ]
-
-    def _run_template(tpl):
+    def _run_template(item):
+        tpl_idx, tpl = item
         person_bytes = tpl['path'].read_bytes()
+        tok = hf_tokens[tpl_idx % len(hf_tokens)] if hf_tokens else ''
+        engines = [
+            ('kolors', lambda p: _call_kolors_gradio(p, image_bytes)),
+            ('fashn_vton', lambda p: _call_fashn_vton_space('https://fashn-ai-fashn-vton-1-5.hf.space', p, image_bytes, garment_type=garment_type, hf_token=tok)),
+            ('fashn_vton_mirror', lambda p: _call_fashn_vton_space('https://nymbo-fashn-vton-1-5.hf.space', p, image_bytes, garment_type=garment_type, hf_token=tok)),
+            ('idm_vton', lambda p: _call_idm_vton_space('https://yisol-idm-vton.hf.space', p, image_bytes, garment_des, hf_token=tok)),
+            ('nymbo_vton', lambda p: _call_idm_vton_space('https://nymbo-virtual-try-on.hf.space', p, image_bytes, garment_des, hf_token=tok)),
+            ('leffa', lambda p: _call_leffa_gradio(p, image_bytes, garment_type=garment_type, hf_token=tok)),
+        ]
         local_quota = False
         for engine_id, runner in engines:
             try:
@@ -601,7 +651,7 @@ def generate_ecommerce_photoshoot(
     quota_hit = False
     max_workers = max(1, min(3, len(templates)))
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        for shot_obj, hit_quota in pool.map(_run_template, templates):
+        for shot_obj, hit_quota in pool.map(_run_template, enumerate(templates)):
             if hit_quota:
                 quota_hit = True
             if shot_obj:
@@ -615,7 +665,7 @@ def generate_ecommerce_photoshoot(
         }
 
     msg = (
-        'Open-source GPU quota reached on shared servers. Add a free HF_TOKEN in .env for dedicated free quota, or try again shortly.'
+        'Open-source GPU quota reached on shared servers. Add free HF_TOKENS in .env for dedicated free quota, or try again shortly.'
         if quota_hit
         else 'Virtual Try-On servers are busy right now. Your browser Studio cutout still works unlimited offline!'
     )

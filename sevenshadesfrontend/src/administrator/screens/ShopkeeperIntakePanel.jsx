@@ -243,14 +243,14 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
     setSuccess('');
 
     try {
-      const { file: studioFile, cutoutBlob } = await createFreeStudioPhoto(
+      const { file: studioFile, cutoutBlob, wbGains } = await createFreeStudioPhoto(
         sourceFile,
         statusText => setPolishStatus(statusText),
         opts
       );
       setOriginalFiles(prev => ({ ...prev, [idx]: sourceFile }));
       if (cutoutBlob) setCutoutBlobs(prev => ({ ...prev, [idx]: cutoutBlob }));
-      setStudioOptions(prev => ({ ...prev, [idx]: opts }));
+      setStudioOptions(prev => ({ ...prev, [idx]: { ...opts, wbGains: wbGains || opts.wbGains || null } }));
       setFiles(prev => prev.map((f, i) => (i === idx ? studioFile : f)));
       setPolishStatus('');
       setPolishingIndex(null);
