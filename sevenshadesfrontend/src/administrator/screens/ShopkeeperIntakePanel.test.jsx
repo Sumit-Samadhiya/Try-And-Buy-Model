@@ -64,6 +64,9 @@ beforeEach(() => {
   postData.mockResolvedValue({ status: true, message: 'Uploaded 1 item to website.', published_count: 1 });
   URL.createObjectURL = jest.fn(() => 'blob:preview');
   URL.revokeObjectURL = jest.fn();
+  global.fetch = jest.fn(async () => ({
+    blob: async () => new Blob(['model'], { type: 'image/jpeg' }),
+  }));
 });
 
 test('supports separate camera and gallery inputs plus immediate photo removal', async () => {
@@ -178,4 +181,39 @@ test('opens large photo preview for captured Original vs Studio photos and stagi
   expect(await screen.findByText('SH01-001 — Emerald Casual Shirt')).toBeInTheDocument();
   expect(screen.getByText('Shop Rate: ₹500')).toBeInTheDocument();
   expect(screen.getByText('Website Price: ₹650')).toBeInTheDocument();
+});
+
+test('generates AI model photoshoot images and appends them to captures', async () => {
+  postData.mockImplementation(async url => {
+    if (url === 'intake_photoshoot') {
+      return {
+        status: true,
+        data: {
+          shots: [
+            { id: 'man_front', label: 'Model Front', mime_type: 'image/jpeg', data_url: 'data:image/jpeg;base64,abc' },
+            { id: 'man_editorial', label: 'Model Editorial', mime_type: 'image/jpeg', data_url: 'data:image/jpeg;base64,def' },
+          ],
+          notice: 'Generated 2 AI Model studio shot(s) using free Virtual Try-On!',
+        },
+      };
+    }
+    return { status: true, message: 'ok' };
+  });
+
+  render(
+    <MemoryRouter>
+      <ShopkeeperIntakePanel catalog={catalog} />
+    </MemoryRouter>
+  );
+
+  await screen.findByText('SH01-001');
+  const galBtn = screen.getByText('🖼️ Choose from Gallery');
+  const galInput = galBtn.querySelector('input');
+  fireEvent.change(galInput, { target: { files: [new File(['img'], 'shirt1.jpg', { type: 'image/jpeg' })] } });
+  expect(await screen.findByAltText('Capture 1')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByLabelText('AI Model Shoot 1'));
+  await waitFor(() => expect(postData).toHaveBeenCalledWith('intake_photoshoot', expect.any(FormData)));
+  expect(await screen.findByAltText('Capture 2')).toBeInTheDocument();
+  expect(await screen.findByAltText('Capture 3')).toBeInTheDocument();
 });

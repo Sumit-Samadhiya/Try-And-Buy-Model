@@ -13,7 +13,7 @@ from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from rest_framework.decorators import api_view
 
-from .intake_ai import analyze_garment_image, create_studio_product_photo
+from .intake_ai import analyze_garment_image, create_studio_product_photo, generate_ecommerce_photoshoot
 from .models import (
     Brands,
     MainCategory,
@@ -241,6 +241,37 @@ def Intake_Studio_Photo(request):
             'notice': studio['notice'],
         },
     })
+
+
+@api_view(['POST'])
+def Intake_Photoshoot(request):
+    upload = request.FILES.get('icon')
+    if not upload:
+        return failure('Choose a garment photo first.', 400)
+    errs = validate_uploaded_image(upload)
+    if errs:
+        return failure(errs[0], 400)
+    opt_bytes = optimize_uploaded_image(upload, max_dimension=1024, quality=85)
+    cat = MainCategory.objects.filter(pk=request.data.get('maincategoryid')).first()
+    sub = MySubCategory.objects.filter(pk=request.data.get('subcategoryid')).first()
+    try:
+        shot_count = max(1, min(2, int(request.data.get('shot_count') or 2)))
+    except (TypeError, ValueError):
+        shot_count = 2
+
+    res = generate_ecommerce_photoshoot(
+        opt_bytes,
+        mime_type='image/jpeg',
+        category_name=cat.maincategoryname if cat else str(request.data.get('category_name') or ''),
+        subcategory_name=sub.subcategoryname if sub else str(request.data.get('subcategory_name') or ''),
+        color_hint=str(request.data.get('color') or ''),
+        product_name=str(request.data.get('product_name') or ''),
+        model_gender=str(request.data.get('model_gender') or 'auto'),
+        shot_count=shot_count,
+    )
+    if not res.get('shots'):
+        return JsonResponse({'status': False, 'message': res.get('notice') or 'Unable to generate model photos.', 'data': res}, status=200)
+    return JsonResponse({'status': True, 'data': res})
 
 
 @api_view(['GET'])

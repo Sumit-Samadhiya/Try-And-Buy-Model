@@ -93,6 +93,8 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
   const [fileKey, setFileKey] = useState(0);
   const [polishingIndex, setPolishingIndex] = useState(null);
   const [polishStatus, setPolishStatus] = useState('');
+  const [modelShootIndex, setModelShootIndex] = useState(null);
+  const [modelGender, setModelGender] = useState('auto');
 
   // Staging filters, bulk selection & dialogs
   const [filterShopkeeper, setFilterShopkeeper] = useState('');
@@ -290,6 +292,46 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
       setFiles(prev => prev.map((f, i) => (i === idx ? restyled : f)));
     } catch {
       setError('Could not update studio style.');
+    }
+  };
+
+  const generateAiModelShoot = async (idx, genderOverride) => {
+    const targetFile = files[idx];
+    if (!targetFile || busy || polishingIndex !== null || modelShootIndex !== null) return;
+    setModelShootIndex(idx);
+    setPolishStatus('Generating AI Model Studio photos (20–40s)…');
+    setError('');
+    setSuccess('');
+
+    const body = new FormData();
+    body.append('icon', targetFile);
+    if (maincategoryid) body.append('maincategoryid', maincategoryid);
+    if (subcategoryid) body.append('subcategoryid', subcategoryid);
+    if (color.trim()) body.append('color', color.trim());
+    if (productName.trim()) body.append('product_name', productName.trim());
+    body.append('model_gender', genderOverride || modelGender || 'auto');
+    body.append('shot_count', '2');
+
+    try {
+      const res = await postData('intake_photoshoot', body);
+      setPolishStatus('');
+      setModelShootIndex(null);
+      if (res?.status && Array.isArray(res.data?.shots) && res.data.shots.length) {
+        const baseName = targetFile.name.replace(/\.[^.]+$/, '') || 'garment';
+        const generatedFiles = [];
+        for (const shot of res.data.shots) {
+          const blob = await (await fetch(shot.data_url)).blob();
+          generatedFiles.push(new File([blob], `${baseName}_${shot.id}.jpg`, { type: shot.mime_type || 'image/jpeg' }));
+        }
+        setFiles(prev => [...prev, ...generatedFiles].slice(0, 10));
+        setSuccess(res.data.notice || `Added ${generatedFiles.length} AI Model studio photos!`);
+      } else {
+        setError(res?.message || 'AI Model photoshoot unavailable right now.');
+      }
+    } catch {
+      setPolishStatus('');
+      setModelShootIndex(null);
+      setError('Could not generate AI Model studio shots.');
     }
   };
 
@@ -779,10 +821,21 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                           size="small"
                           variant="contained"
                           onClick={() => makeStudioPhoto(idx)}
-                          disabled={busy || polishingIndex !== null}
+                          disabled={busy || polishingIndex !== null || modelShootIndex !== null}
                           sx={{ mt: 0.5, width: '100%', fontSize: 11, py: 0.25, px: 0.5 }}
                         >
                           {polishingIndex === idx ? 'Polishing…' : '🪄 Studio'}
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="secondary"
+                          aria-label={`AI Model Shoot ${idx + 1}`}
+                          onClick={() => generateAiModelShoot(idx)}
+                          disabled={busy || polishingIndex !== null || modelShootIndex !== null}
+                          sx={{ mt: 0.5, width: '100%', fontSize: 11, py: 0.2, px: 0.5 }}
+                        >
+                          {modelShootIndex === idx ? 'Shooting…' : '👗 AI Model'}
                         </Button>
                         {originalFiles[idx] && (
                           <Button
@@ -1265,7 +1318,7 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                 </Box>
               )}
 
-              {polishStatus && polishingIndex === previewModal.index && (
+              {polishStatus && (polishingIndex === previewModal.index || modelShootIndex === previewModal.index) && (
                 <Alert severity="info" sx={{ py: 0.5 }}>
                   {polishStatus}
                 </Alert>
@@ -1389,14 +1442,32 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                     </>
                   )}
                 </Stack>
-                <Stack direction="row" gap={1} flexWrap="wrap">
+                <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
+                  {['auto', 'men', 'women'].map(g => (
+                    <Chip
+                      key={g}
+                      size="small"
+                      label={g === 'auto' ? 'Model: Auto' : g === 'men' ? 'Men Model' : 'Women Model'}
+                      color={modelGender === g ? 'secondary' : 'default'}
+                      variant={modelGender === g ? 'filled' : 'outlined'}
+                      onClick={() => setModelGender(g)}
+                    />
+                  ))}
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="secondary"
+                    onClick={() => generateAiModelShoot(previewModal.index)}
+                    disabled={busy || polishingIndex !== null || modelShootIndex !== null}
+                  >
+                    {modelShootIndex === previewModal.index ? 'Generating Shots…' : '👗 Generate AI Model Shots'}
+                  </Button>
                   {!originalPreviews[previewModal.index] && (
                     <Button
                       size="small"
-                      variant="contained"
-                      color="secondary"
+                      variant="outlined"
                       onClick={() => makeStudioPhoto(previewModal.index)}
-                      disabled={busy || polishingIndex !== null}
+                      disabled={busy || polishingIndex !== null || modelShootIndex !== null}
                     >
                       {polishingIndex === previewModal.index ? 'Converting…' : '🪄 Convert to E-Commerce Studio'}
                     </Button>

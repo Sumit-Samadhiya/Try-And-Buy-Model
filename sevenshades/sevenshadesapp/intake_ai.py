@@ -5,7 +5,8 @@ import json
 import logging
 import os
 import re
-from typing import Dict
+from pathlib import Path
+from typing import Dict, List
 
 import requests
 from django.conf import settings
@@ -226,3 +227,278 @@ def create_studio_product_photo(image_bytes, mime_type='image/jpeg', category_na
         'studio_mode': 'studio_polish',
         'notice': 'Applied free Studio Light & 4:5 e-commerce framing.',
     }
+
+
+STUDIO_TEMPLATE_DIR = Path(__file__).resolve().parent / 'studio_templates'
+
+
+def _normalize_jpeg_bytes(raw_bytes, max_side=1200, quality=90):
+    img = Image.open(io.BytesIO(raw_bytes))
+    img = ImageOps.exif_transpose(img).convert('RGB')
+    resample = getattr(Image, 'Resampling', Image).LANCZOS
+    img.thumbnail((max_side, max_side), resample)
+    out = io.BytesIO()
+    img.save(out, format='JPEG', quality=quality, optimize=True)
+    return out.getvalue()
+
+
+def _pick_studio_templates(category_name='', model_gender='auto', shot_count=2) -> List[Dict[str, object]]:
+    gender = (model_gender or 'auto').strip().lower()
+    cat = (category_name or '').strip().lower()
+    is_women = gender == 'women' or (
+        gender == 'auto' and any(k in cat for k in ('women', 'woman', 'girl', 'ladies', 'saree', 'kurti', 'dress'))
+    )
+    if is_women:
+        candidates = [
+            {'id': 'woman_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_front.jpg'},
+            {'id': 'woman_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_editorial.jpg'},
+        ]
+    else:
+        candidates = [
+            {'id': 'man_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_front.jpg'},
+            {'id': 'man_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_editorial.jpg'},
+        ]
+    existing = [c for c in candidates if c['path'].exists()]
+    count = max(1, min(2, int(shot_count or 2)))
+    return existing[:count]
+
+
+def _call_gemini_image_prompt(image_bytes, mime_type, prompt_text, timeout_sec=28):
+    api_key = (getattr(settings, 'GEMINI_API_KEY', '') or os.environ.get('GEMINI_API_KEY', '')).strip()
+    if not api_key or not image_bytes:
+        return None, 'no_key'
+
+    payload = {
+        'contents': [{
+            'parts': [
+                {'text': prompt_text},
+                {
+                    'inlineData': {
+                        'mimeType': mime_type or 'image/jpeg',
+                        'data': base64.b64encode(image_bytes).decode('ascii'),
+                    }
+                },
+            ]
+        }],
+        'generationConfig': {'responseModalities': ['IMAGE', 'TEXT']},
+    }
+    saw_quota = False
+    for model_name in ['gemini-2.5-flash-image', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image']:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        try:
+            resp = requests.post(url, json=payload, timeout=timeout_sec)
+            if resp.status_code == 429:
+                saw_quota = True
+                continue
+            if resp.status_code != 200:
+                continue
+            parts = resp.json()['candidates'][0]['content']['parts']
+            for part in parts:
+                inline = part.get('inlineData') or part.get('inline_data')
+                if inline and inline.get('data'):
+                    raw = base64.b64decode(inline['data'])
+                    return _normalize_jpeg_bytes(raw), 'ok'
+        except Exception as exc:
+            logger.warning('Gemini image prompt failed for %s: %s', model_name, exc)
+    return None, ('quota_429' if saw_quota else 'unavailable')
+
+
+def _consume_gradio_sse(sse_resp, base_url, headers):
+    event_name = None
+    for line in sse_resp.iter_lines(decode_unicode=True):
+        if not line:
+            continue
+        if line.startswith('event:'):
+            event_name = line[6:].strip()
+        elif line.startswith('data:'):
+            if event_name == 'heartbeat':
+                continue
+            raw_data = line[5:].strip()
+            if event_name == 'error':
+                if 'quota' in raw_data.lower() or 'zerogpu' in raw_data.lower():
+                    raise RuntimeError('zerogpu_quota')
+                raise RuntimeError(f'gradio_error:{raw_data[:160]}')
+            if event_name == 'complete':
+                parsed = json.loads(raw_data)
+                first = parsed[0] if isinstance(parsed, list) and parsed else None
+                if isinstance(first, list) and first:
+                    first = first[0]
+                img_obj = first.get('image') if isinstance(first, dict) and 'image' in first else first
+                img_url = img_obj.get('url') if isinstance(img_obj, dict) else None
+                if not img_url and isinstance(img_obj, dict) and img_obj.get('path'):
+                    img_url = f"{base_url}/file={img_obj['path']}"
+                if not img_url:
+                    raise RuntimeError('gradio_missing_url')
+                dl = requests.get(img_url, headers=headers, timeout=30)
+                dl.raise_for_status()
+                return _normalize_jpeg_bytes(dl.content)
+    raise RuntimeError('gradio_no_complete')
+
+
+def _call_idm_vton_gradio(person_bytes, garment_bytes, garment_des, hf_token='', timeout_sec=80):
+    base = 'https://yisol-idm-vton.hf.space'
+    headers = {'Authorization': f'Bearer {hf_token}'} if hf_token else {}
+
+    def _up(name, data):
+        r = requests.post(f'{base}/upload', files={'files': (name, data, 'image/jpeg')}, headers=headers, timeout=20)
+        r.raise_for_status()
+        return r.json()[0]
+
+    p_path = _up('person.jpg', person_bytes)
+    g_path = _up('garment.jpg', garment_bytes)
+    call_res = requests.post(
+        f'{base}/call/tryon',
+        headers=headers,
+        json={
+            'data': [
+                {'background': {'path': p_path, 'meta': {'_type': 'gradio.FileData'}}, 'layers': [], 'composite': None},
+                {'path': g_path, 'meta': {'_type': 'gradio.FileData'}},
+                garment_des or 'Fashion clothing top garment',
+                True,
+                False,
+                28,
+                42,
+            ]
+        },
+        timeout=20,
+    )
+    call_res.raise_for_status()
+    eid = call_res.json()['event_id']
+    sse = requests.get(f'{base}/call/tryon/{eid}', headers=headers, stream=True, timeout=timeout_sec)
+    return _consume_gradio_sse(sse, base, headers)
+
+
+def _call_ootd_gradio(person_bytes, garment_bytes, hf_token='', timeout_sec=80):
+    base = 'https://levihsu-ootdiffusion.hf.space'
+    headers = {'Authorization': f'Bearer {hf_token}'} if hf_token else {}
+
+    def _up(name, data):
+        r = requests.post(f'{base}/gradio_api/upload', files={'files': (name, data, 'image/jpeg')}, headers=headers, timeout=20)
+        r.raise_for_status()
+        return r.json()[0]
+
+    p_path = _up('person.jpg', person_bytes)
+    g_path = _up('garment.jpg', garment_bytes)
+    call_res = requests.post(
+        f'{base}/gradio_api/call/process_hd',
+        headers=headers,
+        json={
+            'data': [
+                {'path': p_path, 'meta': {'_type': 'gradio.FileData'}},
+                {'path': g_path, 'meta': {'_type': 'gradio.FileData'}},
+                1,
+                22,
+                2.2,
+                42,
+            ]
+        },
+        timeout=20,
+    )
+    call_res.raise_for_status()
+    eid = call_res.json()['event_id']
+    sse = requests.get(f'{base}/gradio_api/call/process_hd/{eid}', headers=headers, stream=True, timeout=timeout_sec)
+    return _consume_gradio_sse(sse, f'{base}/gradio_api', headers)
+
+
+def generate_ecommerce_photoshoot(
+    image_bytes,
+    mime_type='image/jpeg',
+    category_name='',
+    subcategory_name='',
+    color_hint='',
+    product_name='',
+    model_gender='auto',
+    shot_count=2,
+):
+    """Generate Ghost Mannequin & AI Model studio photos from a single garment upload."""
+    if not image_bytes:
+        return {'shots': [], 'quota_exhausted': False, 'notice': 'No garment photo provided.'}
+
+    garment_des = ' '.join(
+        part for part in [(color_hint or '').strip(), (product_name or '').strip(), (subcategory_name or category_name or 'garment').strip()] if part
+    )
+    templates = _pick_studio_templates(category_name=category_name, model_gender=model_gender, shot_count=shot_count)
+    shots = []
+    quota_hit = False
+
+    # 1. Try Gemini Image AI if billing/quota is available (produces both 3D Ghost Mannequin + AI Model)
+    gemini_prompts = [
+        (
+            'ghost_mannequin',
+            '3D Ghost Mannequin',
+            f"Convert only this exact {garment_des} into a crisp 3D invisible ghost mannequin front product photo on a pure #ffffff white background. "
+            "Remove hangers, tags, overlapping clothes, and wrinkles while keeping the exact fabric texture, logo/patch, collar, zipper, and color 100% identical.",
+        ),
+        (
+            'gemini_model',
+            'AI Model Studio',
+            f"Show a stylish young Indian {'woman' if 'woman' in templates[0]['id'] else 'man'} fashion model wearing this exact {garment_des} "
+            "with matching studio trousers in a warm minimalist studio (Myntra/Zara editorial lighting), preserving every garment detail accurately.",
+        ),
+    ]
+    for shot_id, label, prompt_text in gemini_prompts:
+        out_bytes, status = _call_gemini_image_prompt(image_bytes, mime_type, prompt_text)
+        if out_bytes:
+            shots.append({
+                'id': shot_id,
+                'label': label,
+                'mime_type': 'image/jpeg',
+                'data_url': f"data:image/jpeg;base64,{base64.b64encode(out_bytes).decode('ascii')}",
+                'engine': 'gemini_image',
+            })
+        elif status == 'quota_429':
+            quota_hit = True
+            break
+
+    if shots:
+        return {'shots': shots, 'quota_exhausted': False, 'notice': f'Generated {len(shots)} Gemini e-commerce shots.'}
+
+    # 2. Free Hugging Face Virtual Try-On pipeline (yisol/IDM-VTON with OOTDiffusion fallback)
+    hf_token = (getattr(settings, 'HF_TOKEN', '') or os.environ.get('HF_TOKEN', '')).strip()
+    for tpl in templates:
+        person_bytes = tpl['path'].read_bytes()
+        out_bytes = None
+        engine = ''
+        try:
+            out_bytes = _call_idm_vton_gradio(person_bytes, image_bytes, garment_des, hf_token=hf_token)
+            engine = 'idm_vton'
+        except RuntimeError as exc:
+            if 'zerogpu_quota' in str(exc):
+                quota_hit = True
+            logger.warning('IDM-VTON failed for %s: %s', tpl['id'], exc)
+        except Exception as exc:
+            logger.warning('IDM-VTON error for %s: %s', tpl['id'], exc)
+
+        if out_bytes is None:
+            try:
+                out_bytes = _call_ootd_gradio(person_bytes, image_bytes, hf_token=hf_token)
+                engine = 'ootdiffusion'
+            except RuntimeError as exc:
+                if 'zerogpu_quota' in str(exc):
+                    quota_hit = True
+                logger.warning('OOTDiffusion failed for %s: %s', tpl['id'], exc)
+            except Exception as exc:
+                logger.warning('OOTDiffusion error for %s: %s', tpl['id'], exc)
+
+        if out_bytes:
+            shots.append({
+                'id': tpl['id'],
+                'label': tpl['label'],
+                'mime_type': 'image/jpeg',
+                'data_url': f"data:image/jpeg;base64,{base64.b64encode(out_bytes).decode('ascii')}",
+                'engine': engine,
+            })
+
+    if shots:
+        return {
+            'shots': shots,
+            'quota_exhausted': False,
+            'notice': f'Generated {len(shots)} AI Model studio shot(s) using free Virtual Try-On!',
+        }
+
+    msg = (
+        'Free AI GPU quota reached for now. Add a free HF_TOKEN in .env (for Hugging Face Virtual Try-On quota) or enable Gemini API billing, then try again.'
+        if quota_hit
+        else 'AI Model Virtual Try-On servers are busy right now. Your browser Studio cutout still works unlimited for free!'
+    )
+    return {'shots': [], 'quota_exhausted': quota_hit, 'notice': msg}

@@ -198,3 +198,28 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         self.assertEqual(data['studio_mode'], 'studio_polish')
         self.assertTrue(data['data_url'].startswith('data:image/jpeg;base64,'))
 
+    @patch('sevenshadesapp.intake_ai._call_idm_vton_gradio')
+    def test_photoshoot_generates_model_shots_and_requires_auth(self, mock_vton):
+        anon = self.client.__class__()
+        self.assertEqual(anon.post('/api/intake_photoshoot', {'icon': _fake_jpeg('s.jpg')}).status_code, 401)
+
+        buf = io.BytesIO()
+        Image.new('RGB', (60, 80), color=(90, 50, 40)).save(buf, format='JPEG')
+        mock_vton.return_value = buf.getvalue()
+
+        res = self.client.post('/api/intake_photoshoot', {
+            'maincategoryid': self.cat.id,
+            'subcategoryid': self.sub.id,
+            'color': 'Brown',
+            'model_gender': 'men',
+            'shot_count': 2,
+            'icon': _fake_jpeg('sweater.jpg'),
+        })
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body['status'])
+        self.assertEqual(len(body['data']['shots']), 2)
+        self.assertEqual(body['data']['shots'][0]['engine'], 'idm_vton')
+        self.assertTrue(body['data']['shots'][0]['data_url'].startswith('data:image/jpeg;base64,'))
+
+
