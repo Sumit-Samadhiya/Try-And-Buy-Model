@@ -182,6 +182,47 @@ def _normalize_jpeg_bytes(raw_bytes, max_side=1200, quality=90):
     return out.getvalue()
 
 
+def _resize_and_pad_garment(raw_bytes, target_size=(768, 1024), pad_color=(255, 255, 255)):
+    """Aspect-preserving garment normalize & symmetric pad onto 3:4 canvas (inspired by FASHN AspectPreserveResize + PadToShape)."""
+    img = Image.open(io.BytesIO(raw_bytes))
+    img = ImageOps.exif_transpose(img).convert('RGB')
+    tw, th = target_size
+    margin = 24
+    inner_w, inner_h = max(64, tw - margin * 2), max(64, th - margin * 2)
+    scale = min(inner_w / max(1, img.width), inner_h / max(1, img.height))
+    nw = max(1, int(round(img.width * scale)))
+    nh = max(1, int(round(img.height * scale)))
+    resample = getattr(Image, 'Resampling', Image).LANCZOS
+    resized = img.resize((nw, nh), resample)
+
+    canvas = Image.new('RGB', (tw, th), pad_color)
+    canvas.paste(resized, ((tw - nw) // 2, (th - nh) // 2))
+    out = io.BytesIO()
+    canvas.save(out, format='JPEG', quality=92, optimize=True)
+    return out.getvalue()
+
+
+def _frame_studio_4x5(raw_bytes, target_size=(960, 1200)):
+    """Match VTON 3:4 output onto uniform 4:5 catalog frame using studio backdrop border fill without cropping faces/shoes."""
+    img = Image.open(io.BytesIO(raw_bytes))
+    img = ImageOps.exif_transpose(img).convert('RGB')
+    tw, th = target_size
+    scale = min(tw / max(1, img.width), th / max(1, img.height))
+    nw = max(1, int(round(img.width * scale)))
+    nh = max(1, int(round(img.height * scale)))
+    resample = getattr(Image, 'Resampling', Image).LANCZOS
+    resized = img.resize((nw, nh), resample)
+
+    arr = np.asarray(resized, dtype=np.uint8)
+    border_px = np.concatenate([arr[0, :], arr[:, 0], arr[:, -1]], axis=0)
+    fill_rgb = tuple(int(v) for v in np.median(border_px, axis=0))
+    canvas = Image.new('RGB', (tw, th), fill_rgb)
+    canvas.paste(resized, ((tw - nw) // 2, (th - nh) // 2))
+    out = io.BytesIO()
+    canvas.save(out, format='JPEG', quality=90, optimize=True)
+    return out.getvalue()
+
+
 def _pick_studio_templates(
     category_name='',
     subcategory_name='',
@@ -636,6 +677,7 @@ def generate_ecommerce_photoshoot(
         part for part in [(color_hint or '').strip(), (product_name or '').strip(), (subcategory_name or category_name or 'garment').strip()] if part
     )
     garment_type = _pick_garment_type(category_name, subcategory_name)
+    prepared_garment = _resize_and_pad_garment(image_bytes, target_size=(768, 1024))
     templates = _pick_studio_templates(
         category_name=category_name,
         subcategory_name=subcategory_name,
@@ -651,13 +693,13 @@ def generate_ecommerce_photoshoot(
         person_bytes = tpl['path'].read_bytes()
         tok = hf_tokens[tpl_idx % len(hf_tokens)] if hf_tokens else ''
         engines = [
-            ('kolors', lambda p: _call_kolors_gradio(p, image_bytes)),
-            ('fashn_vton', lambda p: _call_fashn_vton_space('https://fashn-ai-fashn-vton-1-5.hf.space', p, image_bytes, garment_type=garment_type, hf_token=tok)),
-            ('fashn_vton_mirror', lambda p: _call_fashn_vton_space('https://nymbo-fashn-vton-1-5.hf.space', p, image_bytes, garment_type=garment_type, hf_token=tok)),
-            ('catvton', lambda p: _call_catvton_gradio(p, image_bytes, garment_type=garment_type, hf_token=tok)),
-            ('idm_vton', lambda p: _call_idm_vton_space('https://yisol-idm-vton.hf.space', p, image_bytes, garment_des, hf_token=tok)),
-            ('nymbo_vton', lambda p: _call_idm_vton_space('https://nymbo-virtual-try-on.hf.space', p, image_bytes, garment_des, hf_token=tok)),
-            ('leffa', lambda p: _call_leffa_gradio(p, image_bytes, garment_type=garment_type, hf_token=tok)),
+            ('kolors', lambda p: _call_kolors_gradio(p, prepared_garment)),
+            ('fashn_vton', lambda p: _call_fashn_vton_space('https://fashn-ai-fashn-vton-1-5.hf.space', p, prepared_garment, garment_type=garment_type, hf_token=tok)),
+            ('fashn_vton_mirror', lambda p: _call_fashn_vton_space('https://nymbo-fashn-vton-1-5.hf.space', p, prepared_garment, garment_type=garment_type, hf_token=tok)),
+            ('catvton', lambda p: _call_catvton_gradio(p, prepared_garment, garment_type=garment_type, hf_token=tok)),
+            ('idm_vton', lambda p: _call_idm_vton_space('https://yisol-idm-vton.hf.space', p, prepared_garment, garment_des, hf_token=tok)),
+            ('nymbo_vton', lambda p: _call_idm_vton_space('https://nymbo-virtual-try-on.hf.space', p, prepared_garment, garment_des, hf_token=tok)),
+            ('leffa', lambda p: _call_leffa_gradio(p, prepared_garment, garment_type=garment_type, hf_token=tok)),
         ]
         local_quota = False
         for engine_id, runner in engines:
@@ -666,6 +708,8 @@ def generate_ecommerce_photoshoot(
                 if out_bytes:
                     if tpl.get('ghost'):
                         out_bytes = _extract_ghost_garment(out_bytes, person_bytes, is_upper=(garment_type != 'lower_body'))
+                    else:
+                        out_bytes = _frame_studio_4x5(out_bytes, target_size=(960, 1200))
                     return (
                         {
                             'id': tpl['id'],
