@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import re
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List
 
@@ -307,6 +309,71 @@ def _call_leffa_gradio(person_bytes, garment_bytes, garment_type='upper_body', h
     return _consume_gradio_sse(sse, f'{base_url}/gradio_api', headers)
 
 
+def _resolve_kolors_fn_index(base_url):
+    try:
+        cfg = requests.get(f'{base_url}/config', timeout=10).json()
+        comps = {c.get('id'): c for c in cfg.get('components', [])}
+        for idx, dep in enumerate(cfg.get('dependencies', [])):
+            inputs = dep.get('inputs') or []
+            outputs = dep.get('outputs') or []
+            targets = dep.get('targets') or []
+            btn_hit = any(
+                str((comps.get(t[0]) or {}).get('props', {}).get('value') or '').strip().lower() == 'run'
+                for t in targets if isinstance(t, list) and t
+            )
+            if (btn_hit or len(inputs) == 4) and len(outputs) >= 1 and len(inputs) >= 2:
+                return idx
+    except Exception:
+        pass
+    return 2
+
+
+def _call_kolors_gradio(person_bytes, garment_bytes, timeout_sec=110):
+    """Kuaishou official Kolors Virtual Try-On Space (dedicated backend, avoids HF ZeroGPU IP quota)."""
+    base_url = 'https://kwai-kolors-kolors-virtual-try-on.hf.space'
+    p_path, g_path = _upload_gradio_pair(base_url, '', person_bytes, garment_bytes, {})
+    fn_index = _resolve_kolors_fn_index(base_url)
+    session_hash = uuid.uuid4().hex[:12]
+
+    join_res = requests.post(
+        f'{base_url}/queue/join',
+        json={
+            'data': [
+                {'path': p_path, 'meta': {'_type': 'gradio.FileData'}},
+                {'path': g_path, 'meta': {'_type': 'gradio.FileData'}},
+                42,
+                False,
+            ],
+            'fn_index': fn_index,
+            'session_hash': session_hash,
+        },
+        timeout=20,
+    )
+    join_res.raise_for_status()
+    sse = requests.get(f'{base_url}/queue/data?session_hash={session_hash}', stream=True, timeout=timeout_sec)
+    for line in sse.iter_lines(decode_unicode=True):
+        if not line or not line.startswith('data:'):
+            continue
+        msg = json.loads(line[5:].strip())
+        mtype = msg.get('msg')
+        if mtype == 'process_completed':
+            if not msg.get('success', True):
+                raise RuntimeError(f"kolors_error:{str(msg)[:160]}")
+            out = (msg.get('output') or {}).get('data') or []
+            first = out[0] if out else None
+            img_url = first.get('url') if isinstance(first, dict) else None
+            if not img_url and isinstance(first, dict) and first.get('path'):
+                img_url = f"{base_url}/file={first['path']}"
+            if not img_url:
+                raise RuntimeError('kolors_missing_url')
+            dl = requests.get(img_url, timeout=30)
+            dl.raise_for_status()
+            return _normalize_jpeg_bytes(dl.content)
+        if mtype == 'queue_full':
+            raise RuntimeError('kolors_queue_full')
+    raise RuntimeError('kolors_no_complete')
+
+
 def _call_ootd_gradio(person_bytes, garment_bytes, hf_token='', timeout_sec=80):
     base_url = 'https://levihsu-ootdiffusion.hf.space'
     headers = {'Authorization': f'Bearer {hf_token}'} if hf_token else {}
@@ -354,38 +421,47 @@ def generate_ecommerce_photoshoot(
     hf_token = (getattr(settings, 'HF_TOKEN', '') or os.environ.get('HF_TOKEN', '')).strip()
 
     engines = [
+        ('kolors', lambda p: _call_kolors_gradio(p, image_bytes)),
         ('idm_vton', lambda p: _call_idm_vton_space('https://yisol-idm-vton.hf.space', p, image_bytes, garment_des, hf_token=hf_token)),
         ('nymbo_vton', lambda p: _call_idm_vton_space('https://nymbo-virtual-try-on.hf.space', p, image_bytes, garment_des, hf_token=hf_token)),
         ('leffa', lambda p: _call_leffa_gradio(p, image_bytes, garment_type=garment_type, hf_token=hf_token)),
         ('ootdiffusion', lambda p: _call_ootd_gradio(p, image_bytes, hf_token=hf_token)),
     ]
 
-    shots = []
-    quota_hit = False
-    for tpl in templates:
+    def _run_template(tpl):
         person_bytes = tpl['path'].read_bytes()
-        out_bytes = None
-        used_engine = ''
+        local_quota = False
         for engine_id, runner in engines:
             try:
                 out_bytes = runner(person_bytes)
-                used_engine = engine_id
-                break
+                if out_bytes:
+                    return (
+                        {
+                            'id': tpl['id'],
+                            'label': tpl['label'],
+                            'mime_type': 'image/jpeg',
+                            'data_url': f"data:image/jpeg;base64,{base64.b64encode(out_bytes).decode('ascii')}",
+                            'engine': engine_id,
+                        },
+                        local_quota,
+                    )
             except RuntimeError as exc:
                 if 'zerogpu_quota' in str(exc):
-                    quota_hit = True
+                    local_quota = True
                 logger.warning('%s failed for %s: %s', engine_id, tpl['id'], exc)
             except Exception as exc:
                 logger.warning('%s error for %s: %s', engine_id, tpl['id'], exc)
+        return None, local_quota
 
-        if out_bytes:
-            shots.append({
-                'id': tpl['id'],
-                'label': tpl['label'],
-                'mime_type': 'image/jpeg',
-                'data_url': f"data:image/jpeg;base64,{base64.b64encode(out_bytes).decode('ascii')}",
-                'engine': used_engine,
-            })
+    shots = []
+    quota_hit = False
+    max_workers = max(1, min(2, len(templates)))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for shot_obj, hit_quota in pool.map(_run_template, templates):
+            if hit_quota:
+                quota_hit = True
+            if shot_obj:
+                shots.append(shot_obj)
 
     if shots:
         return {

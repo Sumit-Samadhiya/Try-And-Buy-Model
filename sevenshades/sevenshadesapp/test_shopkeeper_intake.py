@@ -193,15 +193,17 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         self.assertTrue(data['data_url'].startswith('data:image/jpeg;base64,'))
 
     @patch('sevenshadesapp.intake_ai._call_idm_vton_space')
-    def test_photoshoot_transfers_outfit_and_rotates_mirrors(self, mock_idm):
+    @patch('sevenshadesapp.intake_ai._call_kolors_gradio')
+    def test_photoshoot_transfers_outfit_and_rotates_mirrors(self, mock_kolors, mock_idm):
         anon = self.client.__class__()
         self.assertEqual(anon.post('/api/intake_photoshoot', {'icon': _fake_jpeg('s.jpg')}).status_code, 401)
 
         buf = io.BytesIO()
         Image.new('RGB', (60, 80), color=(90, 50, 40)).save(buf, format='JPEG')
-        # First call fails on primary mirror, succeeds cleanly on Nymbo mirror for both templates
-        mock_idm.side_effect = [RuntimeError('zerogpu_quota'), buf.getvalue(), buf.getvalue()]
+        img_bytes = buf.getvalue()
 
+        # 1) Primary Kolors engine succeeds without hitting ZeroGPU
+        mock_kolors.side_effect = [img_bytes, img_bytes]
         res = self.client.post('/api/intake_photoshoot', {
             'maincategoryid': self.cat.id,
             'subcategoryid': self.sub.id,
@@ -214,8 +216,22 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         body = res.json()
         self.assertTrue(body['status'])
         self.assertEqual(len(body['data']['shots']), 2)
-        self.assertEqual(body['data']['shots'][0]['engine'], 'nymbo_vton')
-        self.assertEqual(body['data']['shots'][1]['engine'], 'idm_vton')
+        self.assertEqual(body['data']['shots'][0]['engine'], 'kolors')
+        self.assertEqual(body['data']['shots'][1]['engine'], 'kolors')
         self.assertTrue(body['data']['shots'][0]['data_url'].startswith('data:image/jpeg;base64,'))
+
+        # 2) If Kolors fails, rotates cleanly to IDM-VTON / Nymbo mirrors
+        mock_kolors.side_effect = [RuntimeError('kolors_queue_full')]
+        mock_idm.side_effect = [RuntimeError('zerogpu_quota'), img_bytes]
+        res2 = self.client.post('/api/intake_photoshoot', {
+            'maincategoryid': self.cat.id,
+            'subcategoryid': self.sub.id,
+            'color': 'Brown',
+            'model_gender': 'men',
+            'shot_count': 1,
+            'icon': _fake_jpeg('sweater2.jpg'),
+        })
+        self.assertEqual(res2.status_code, 200)
+        self.assertEqual(res2.json()['data']['shots'][0]['engine'], 'nymbo_vton')
 
 
