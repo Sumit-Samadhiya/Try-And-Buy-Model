@@ -1422,7 +1422,121 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                 );
               })()}
 
-              <Stack direction="row" gap={1} justifyContent="space-between" flexWrap="wrap">
+              {/* Section 1: Background Cutout Studio */}
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }}>
+                  <Box>
+                    <Typography variant="caption" fontWeight={800} color="text.primary" display="block">
+                      1. Background Cutout Studio (Instant Free)
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Clean up background, auto-balance lighting &amp; frame 4:5 catalog shot
+                    </Typography>
+                  </Box>
+                  <Stack direction="row" gap={1} flexShrink={0}>
+                    {!originalPreviews[previewModal.index] ? (
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="primary"
+                        onClick={() => makeStudioPhoto(previewModal.index)}
+                        disabled={busy || polishingIndex !== null || modelShootIndex !== null}
+                      >
+                        {polishingIndex === previewModal.index ? 'Converting…' : '🪄 Remove BG & Make Studio'}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => undoStudioAt(previewModal.index)}
+                        disabled={busy || polishingIndex !== null}
+                      >
+                        ↩ Undo to Original
+                      </Button>
+                    )}
+                  </Stack>
+                </Stack>
+              </Paper>
+
+              {/* Section 2: AI Outfit Transfer (Ghost + Model) */}
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: '#fafafa' }}>
+                <Stack gap={1.25}>
+                  <Box>
+                    <Typography variant="caption" fontWeight={800} color="text.primary" display="block">
+                      2. AI Outfit Transfer (3D Ghost &amp; Models)
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Choose output shots and model pose, then generate (~30–50s)
+                    </Typography>
+                  </Box>
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ xs: 'flex-start', sm: 'center' }}>
+                    <Box>
+                      <Typography variant="caption" fontWeight={700} color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                        Shot Output
+                      </Typography>
+                      <Stack direction="row" gap={0.75} flexWrap="wrap">
+                        {[
+                          { id: 'all', label: '3 Shots: Ghost + Models' },
+                          { id: 'ghost', label: '3D Ghost Only' },
+                          { id: 'models', label: 'Models Only' },
+                        ].map(m => (
+                          <Chip
+                            key={m.id}
+                            size="small"
+                            label={m.label}
+                            color={shotMode === m.id ? 'primary' : 'default'}
+                            variant={shotMode === m.id ? 'filled' : 'outlined'}
+                            onClick={() => setShotMode(m.id)}
+                          />
+                        ))}
+                      </Stack>
+                    </Box>
+
+                    <Box>
+                      <Typography variant="caption" fontWeight={700} color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                        Studio Model
+                      </Typography>
+                      <Stack direction="row" gap={0.75} flexWrap="wrap">
+                        {['auto', 'men', 'women'].map(g => (
+                          <Chip
+                            key={g}
+                            size="small"
+                            label={g === 'auto' ? 'Auto' : g === 'men' ? 'Men Model' : 'Women Model'}
+                            color={modelGender === g ? 'secondary' : 'default'}
+                            variant={modelGender === g ? 'filled' : 'outlined'}
+                            disabled={shotMode === 'ghost'}
+                            onClick={() => setModelGender(g)}
+                          />
+                        ))}
+                      </Stack>
+                    </Box>
+                  </Stack>
+
+                  <Box sx={{ pt: 0.25 }}>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="secondary"
+                      onClick={() => generateAiModelShoot(previewModal.index)}
+                      disabled={busy || polishingIndex !== null || modelShootIndex !== null}
+                    >
+                      {modelShootIndex === previewModal.index
+                        ? 'Generating Shots…'
+                        : shotMode === 'ghost'
+                          ? '👕 Generate 3D Ghost Shot'
+                          : shotMode === 'models'
+                            ? '👕 Generate 2 Model Shots'
+                            : '👕 Generate 3 Shots (Ghost + Models)'}
+                    </Button>
+                  </Box>
+                </Stack>
+              </Paper>
+
+              <Divider />
+
+              {/* Footer Navigation & Close */}
+              <Stack direction="row" gap={1} justifyContent="space-between" alignItems="center" flexWrap="wrap">
                 <Stack direction="row" gap={1}>
                   {previews.length > 1 && (
                     <>
@@ -1445,60 +1559,7 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                     </>
                   )}
                 </Stack>
-                <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
-                  {[
-                    { id: 'all', label: '3 Shots: Ghost + Models' },
-                    { id: 'ghost', label: '3D Ghost Only' },
-                    { id: 'models', label: 'Models Only' },
-                  ].map(m => (
-                    <Chip
-                      key={m.id}
-                      size="small"
-                      label={m.label}
-                      color={shotMode === m.id ? 'primary' : 'default'}
-                      variant={shotMode === m.id ? 'filled' : 'outlined'}
-                      onClick={() => setShotMode(m.id)}
-                    />
-                  ))}
-                  {['auto', 'men', 'women'].map(g => (
-                    <Chip
-                      key={g}
-                      size="small"
-                      label={g === 'auto' ? 'Model: Auto' : g === 'men' ? 'Men Model' : 'Women Model'}
-                      color={modelGender === g ? 'secondary' : 'default'}
-                      variant={modelGender === g ? 'filled' : 'outlined'}
-                      onClick={() => setModelGender(g)}
-                    />
-                  ))}
-                  <Button
-                    size="small"
-                    variant="contained"
-                    color="secondary"
-                    onClick={() => generateAiModelShoot(previewModal.index)}
-                    disabled={busy || polishingIndex !== null || modelShootIndex !== null}
-                  >
-                    {modelShootIndex === previewModal.index ? 'Generating Shots…' : '👕 Generate Ghost + Model Shoot'}
-                  </Button>
-                  {!originalPreviews[previewModal.index] && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => makeStudioPhoto(previewModal.index)}
-                      disabled={busy || polishingIndex !== null || modelShootIndex !== null}
-                    >
-                      {polishingIndex === previewModal.index ? 'Converting…' : '🪄 Convert to E-Commerce Studio'}
-                    </Button>
-                  )}
-                  {originalPreviews[previewModal.index] && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => undoStudioAt(previewModal.index)}
-                      disabled={busy || polishingIndex !== null}
-                    >
-                      ↩ Undo to Original
-                    </Button>
-                  )}
+                <Stack direction="row" gap={1}>
                   <Button
                     size="small"
                     color="error"
@@ -1508,7 +1569,7 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                       setPreviewModal(null);
                       removeFileAt(targetIndex);
                     }}
-                    disabled={busy || polishingIndex !== null}
+                    disabled={busy || polishingIndex !== null || modelShootIndex !== null}
                   >
                     ✕ Delete Photo
                   </Button>
