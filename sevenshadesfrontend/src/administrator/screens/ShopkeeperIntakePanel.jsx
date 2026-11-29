@@ -84,9 +84,19 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
   const [newShop, setNewShop] = useState({ shop_name: '', owner_name: '', phone: '', address: '', default_markup: '150' });
   const [editingItem, setEditingItem] = useState(null);
   const [editSizes, setEditSizes] = useState([]);
+  const [previewModal, setPreviewModal] = useState(null);
 
   const previews = useMemo(() => files.map(f => URL.createObjectURL(f)), [files]);
   useEffect(() => () => previews.forEach(u => URL.revokeObjectURL(u)), [previews]);
+
+  const originalPreviews = useMemo(() => {
+    const map = {};
+    Object.entries(originalFiles).forEach(([idx, file]) => {
+      if (file) map[idx] = URL.createObjectURL(file);
+    });
+    return map;
+  }, [originalFiles]);
+  useEffect(() => () => Object.values(originalPreviews).forEach(u => URL.revokeObjectURL(u)), [originalPreviews]);
 
   const subs = useMemo(
     () => (catalog?.subcategories || []).filter(s => idOf(s.maincategoryid) === String(maincategoryid)),
@@ -679,8 +689,27 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                           component="img"
                           src={url}
                           alt={`Capture ${idx + 1}`}
-                          sx={{ width: 96, height: 116, objectFit: 'cover', borderRadius: 1.5, border: '1px solid #cbd5e1', display: 'block' }}
+                          onClick={() => setPreviewModal({ type: 'capture', index: idx })}
+                          sx={{
+                            width: 96,
+                            height: 116,
+                            objectFit: 'cover',
+                            borderRadius: 1.5,
+                            border: '1px solid #cbd5e1',
+                            display: 'block',
+                            cursor: 'pointer',
+                            '&:hover': { borderColor: '#2563eb', opacity: 0.92 },
+                          }}
                         />
+                        <Button
+                          size="small"
+                          variant="text"
+                          aria-label={`Preview photo ${idx + 1}`}
+                          onClick={() => setPreviewModal({ type: 'capture', index: idx })}
+                          sx={{ width: '100%', fontSize: 11, py: 0.2, minHeight: 22 }}
+                        >
+                          🔍 Preview
+                        </Button>
                         <IconButton
                           size="small"
                           aria-label={`Remove photo ${idx + 1}`}
@@ -926,8 +955,17 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                           <Box
                             component="img"
                             src={imageUrl(row.photo_list?.[0] || '')}
-                            alt=""
-                            sx={{ width: 48, height: 60, objectFit: 'cover', borderRadius: 1 }}
+                            alt={row.product_name || row.unique_code || 'Staged garment'}
+                            onClick={() => row.photo_list?.length && setPreviewModal({ type: 'staged', item: row, photoIndex: 0 })}
+                            sx={{
+                              width: 48,
+                              height: 60,
+                              objectFit: 'cover',
+                              borderRadius: 1,
+                              border: '1px solid #e2e8f0',
+                              cursor: row.photo_list?.length ? 'pointer' : 'default',
+                              '&:hover': row.photo_list?.length ? { opacity: 0.85, borderColor: '#2563eb' } : undefined,
+                            }}
                           />
                           <Box>
                             <Typography fontWeight={800} variant="body2">{row.unique_code}</Typography>
@@ -1104,6 +1142,194 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
               <Stack direction="row" gap={1} justifyContent="flex-end">
                 <Button onClick={() => setEditingItem(null)} disabled={busy}>Cancel</Button>
                 <Button variant="contained" onClick={saveEditDraft} disabled={busy}>Save Changes</Button>
+              </Stack>
+            </Stack>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(previewModal)}
+        onClose={() => setPreviewModal(null)}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle>
+          {previewModal?.type === 'capture'
+            ? `Photo Preview (${previewModal.index + 1} of ${previews.length})`
+            : `${previewModal?.item?.unique_code || ''} — ${previewModal?.item?.product_name || 'Item Photo Preview'}`}
+        </DialogTitle>
+        <DialogContent>
+          {previewModal?.type === 'capture' && previews[previewModal.index] && (
+            <Stack gap={2} sx={{ pt: 1 }}>
+              {originalPreviews[previewModal.index] ? (
+                <Stack direction={{ xs: 'column', sm: 'row' }} gap={2}>
+                  <Box sx={{ flex: 1, textAlign: 'center' }}>
+                    <Typography variant="caption" fontWeight={700} color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                      Original
+                    </Typography>
+                    <Box
+                      component="img"
+                      src={originalPreviews[previewModal.index]}
+                      alt={`Original ${previewModal.index + 1}`}
+                      sx={{
+                        width: '100%',
+                        maxHeight: '62vh',
+                        objectFit: 'contain',
+                        borderRadius: 1.5,
+                        border: '1px solid #e2e8f0',
+                        bgcolor: '#f8fafc',
+                      }}
+                    />
+                  </Box>
+                  <Box sx={{ flex: 1, textAlign: 'center' }}>
+                    <Typography variant="caption" fontWeight={700} color="primary.main" display="block" sx={{ mb: 0.5 }}>
+                      Studio
+                    </Typography>
+                    <Box
+                      component="img"
+                      src={previews[previewModal.index]}
+                      alt={`Studio ${previewModal.index + 1}`}
+                      sx={{
+                        width: '100%',
+                        maxHeight: '62vh',
+                        objectFit: 'contain',
+                        borderRadius: 1.5,
+                        border: '1px solid #cbd5e1',
+                        bgcolor: '#ffffff',
+                      }}
+                    />
+                  </Box>
+                </Stack>
+              ) : (
+                <Box sx={{ textAlign: 'center' }}>
+                  <Box
+                    component="img"
+                    src={previews[previewModal.index]}
+                    alt={`Preview ${previewModal.index + 1}`}
+                    sx={{
+                      width: '100%',
+                      maxHeight: '70vh',
+                      objectFit: 'contain',
+                      borderRadius: 1.5,
+                      border: '1px solid #e2e8f0',
+                      bgcolor: '#f8fafc',
+                    }}
+                  />
+                </Box>
+              )}
+
+              <Stack direction="row" gap={1} justifyContent="space-between" flexWrap="wrap">
+                <Stack direction="row" gap={1}>
+                  {previews.length > 1 && (
+                    <>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={previewModal.index === 0}
+                        onClick={() => setPreviewModal(prev => ({ ...prev, index: prev.index - 1 }))}
+                      >
+                        ← Prev
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={previewModal.index >= previews.length - 1}
+                        onClick={() => setPreviewModal(prev => ({ ...prev, index: prev.index + 1 }))}
+                      >
+                        Next →
+                      </Button>
+                    </>
+                  )}
+                </Stack>
+                <Stack direction="row" gap={1}>
+                  {originalPreviews[previewModal.index] && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => undoStudioAt(previewModal.index)}
+                      disabled={busy || polishingIndex !== null}
+                    >
+                      ↩ Undo to Original
+                    </Button>
+                  )}
+                  <Button
+                    size="small"
+                    color="error"
+                    variant="outlined"
+                    onClick={() => {
+                      const targetIndex = previewModal.index;
+                      setPreviewModal(null);
+                      removeFileAt(targetIndex);
+                    }}
+                    disabled={busy || polishingIndex !== null}
+                  >
+                    ✕ Delete Photo
+                  </Button>
+                  <Button variant="contained" onClick={() => setPreviewModal(null)}>
+                    Close
+                  </Button>
+                </Stack>
+              </Stack>
+            </Stack>
+          )}
+
+          {previewModal?.type === 'staged' && previewModal.item && (
+            <Stack gap={2} sx={{ pt: 1 }}>
+              <Stack direction="row" gap={2} flexWrap="wrap" alignItems="center">
+                <Typography variant="body2" fontWeight={700}>
+                  Shop Rate: ₹{previewModal.item.cost_price}
+                </Typography>
+                <Typography variant="body2" fontWeight={700} color="primary.main">
+                  Website Price: ₹{previewModal.item.website_price}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {previewModal.item.color} · {previewModal.item.maincategoryname} / {previewModal.item.subcategoryname}
+                </Typography>
+              </Stack>
+
+              <Box sx={{ textAlign: 'center' }}>
+                <Box
+                  component="img"
+                  src={imageUrl(previewModal.item.photo_list?.[previewModal.photoIndex || 0] || '')}
+                  alt={previewModal.item.product_name || 'Staged garment'}
+                  sx={{
+                    width: '100%',
+                    maxHeight: '66vh',
+                    objectFit: 'contain',
+                    borderRadius: 1.5,
+                    border: '1px solid #e2e8f0',
+                    bgcolor: '#f8fafc',
+                  }}
+                />
+              </Box>
+
+              {previewModal.item.photo_list?.length > 1 && (
+                <Stack direction="row" gap={1} flexWrap="wrap" justifyContent="center">
+                  {previewModal.item.photo_list.map((p, idx) => (
+                    <Box
+                      key={p + idx}
+                      component="img"
+                      src={imageUrl(p)}
+                      alt={`${previewModal.item.product_name || 'Photo'} ${idx + 1}`}
+                      onClick={() => setPreviewModal(prev => ({ ...prev, photoIndex: idx }))}
+                      sx={{
+                        width: 56,
+                        height: 70,
+                        objectFit: 'cover',
+                        borderRadius: 1,
+                        cursor: 'pointer',
+                        border: idx === (previewModal.photoIndex || 0) ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                      }}
+                    />
+                  ))}
+                </Stack>
+              )}
+
+              <Stack direction="row" justifyContent="flex-end">
+                <Button variant="contained" onClick={() => setPreviewModal(null)}>
+                  Close
+                </Button>
               </Stack>
             </Stack>
           )}

@@ -112,3 +112,44 @@ test('shows shopkeeper rate, +150 website price, and supports one-by-one and bul
     expect(onCatalogChanged).toHaveBeenCalled();
   });
 });
+
+test('opens large photo preview for captured Original vs Studio photos and staging items', async () => {
+  render(
+    <MemoryRouter>
+      <ShopkeeperIntakePanel catalog={catalog} />
+    </MemoryRouter>
+  );
+
+  await screen.findByText('SH01-001');
+  const galBtn = screen.getByText('🖼️ Choose from Gallery');
+  const galInput = galBtn.querySelector('input');
+
+  fireEvent.change(galInput, { target: { files: [new File(['img'], 'shirt1.jpg', { type: 'image/jpeg' })] } });
+  const thumb = await screen.findByAltText('Capture 1');
+
+  fireEvent.click(thumb);
+  expect(await screen.findByText('Photo Preview (1 of 1)')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  createFreeStudioPhoto.mockResolvedValue({
+    file: new File(['studio'], 'shirt1_studio.jpg', { type: 'image/jpeg' }),
+    mode: 'browser_ai',
+  });
+  fireEvent.click(screen.getByRole('button', { name: /Studio/i }));
+  await waitFor(() => expect(createFreeStudioPhoto).toHaveBeenCalled());
+
+  fireEvent.click(screen.getByLabelText('Preview photo 1'));
+  expect(await screen.findByText('Original')).toBeInTheDocument();
+  expect(screen.getByText('Studio')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Undo to Original/i }));
+  expect(screen.queryByText('Studio')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  const stagedImg = screen.getByAltText('Emerald Casual Shirt');
+  fireEvent.click(stagedImg);
+  expect(await screen.findByText('SH01-001 — Emerald Casual Shirt')).toBeInTheDocument();
+  expect(screen.getByText('Shop Rate: ₹500')).toBeInTheDocument();
+  expect(screen.getByText('Website Price: ₹650')).toBeInTheDocument();
+});
