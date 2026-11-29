@@ -95,6 +95,7 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
   const [polishStatus, setPolishStatus] = useState('');
   const [modelShootIndex, setModelShootIndex] = useState(null);
   const [modelGender, setModelGender] = useState('auto');
+  const [shotMode, setShotMode] = useState('all');
 
   // Staging filters, bulk selection & dialogs
   const [filterShopkeeper, setFilterShopkeeper] = useState('');
@@ -295,11 +296,12 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
     }
   };
 
-  const generateAiModelShoot = async (idx, genderOverride) => {
+  const generateAiModelShoot = async (idx, genderOverride, modeOverride) => {
     const targetFile = files[idx];
     if (!targetFile || busy || polishingIndex !== null || modelShootIndex !== null) return;
+    const chosenMode = modeOverride || shotMode || 'all';
     setModelShootIndex(idx);
-    setPolishStatus('Generating AI Model Studio photos (20–40s)…');
+    setPolishStatus('Generating 3D Ghost Mannequin & AI Model Studio photos (30–50s)…');
     setError('');
     setSuccess('');
 
@@ -310,7 +312,8 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
     if (color.trim()) body.append('color', color.trim());
     if (productName.trim()) body.append('product_name', productName.trim());
     body.append('model_gender', genderOverride || modelGender || 'auto');
-    body.append('shot_count', '2');
+    body.append('shot_mode', chosenMode);
+    body.append('shot_count', chosenMode === 'ghost' ? '1' : chosenMode === 'models' ? '2' : '3');
 
     try {
       const res = await postData('intake_photoshoot', body);
@@ -833,9 +836,9 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                           aria-label={`AI Model Shoot ${idx + 1}`}
                           onClick={() => generateAiModelShoot(idx)}
                           disabled={busy || polishingIndex !== null || modelShootIndex !== null}
-                          sx={{ mt: 0.5, width: '100%', fontSize: 11, py: 0.2, px: 0.5 }}
+                          sx={{ mt: 0.5, width: '100%', fontSize: 10.5, py: 0.2, px: 0.25 }}
                         >
-                          {modelShootIndex === idx ? 'Shooting…' : '👗 AI Model'}
+                          {modelShootIndex === idx ? 'Shooting…' : '👕 Ghost+Model'}
                         </Button>
                         {originalFiles[idx] && (
                           <Button
@@ -1443,6 +1446,20 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                   )}
                 </Stack>
                 <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
+                  {[
+                    { id: 'all', label: '3 Shots: Ghost + Models' },
+                    { id: 'ghost', label: '3D Ghost Only' },
+                    { id: 'models', label: 'Models Only' },
+                  ].map(m => (
+                    <Chip
+                      key={m.id}
+                      size="small"
+                      label={m.label}
+                      color={shotMode === m.id ? 'primary' : 'default'}
+                      variant={shotMode === m.id ? 'filled' : 'outlined'}
+                      onClick={() => setShotMode(m.id)}
+                    />
+                  ))}
                   {['auto', 'men', 'women'].map(g => (
                     <Chip
                       key={g}
@@ -1460,7 +1477,7 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                     onClick={() => generateAiModelShoot(previewModal.index)}
                     disabled={busy || polishingIndex !== null || modelShootIndex !== null}
                   >
-                    {modelShootIndex === previewModal.index ? 'Generating Shots…' : '👗 Generate AI Model Shots'}
+                    {modelShootIndex === previewModal.index ? 'Generating Shots…' : '👕 Generate Ghost + Model Shoot'}
                   </Button>
                   {!originalPreviews[previewModal.index] && (
                     <Button

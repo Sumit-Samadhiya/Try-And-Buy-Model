@@ -202,25 +202,26 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         Image.new('RGB', (60, 80), color=(90, 50, 40)).save(buf, format='JPEG')
         img_bytes = buf.getvalue()
 
-        # 1) Primary Kolors engine succeeds without hitting ZeroGPU
-        mock_kolors.side_effect = [img_bytes, img_bytes]
+        # 1) Primary Kolors engine succeeds for 3 shots (Ghost Mannequin + 2 Models) without hitting ZeroGPU
+        mock_kolors.side_effect = [img_bytes, img_bytes, img_bytes]
         res = self.client.post('/api/intake_photoshoot', {
             'maincategoryid': self.cat.id,
             'subcategoryid': self.sub.id,
             'color': 'Brown',
             'model_gender': 'men',
-            'shot_count': 2,
+            'shot_mode': 'all',
+            'shot_count': 3,
             'icon': _fake_jpeg('sweater.jpg'),
         })
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertTrue(body['status'])
-        self.assertEqual(len(body['data']['shots']), 2)
+        self.assertEqual(len(body['data']['shots']), 3)
+        self.assertEqual([s['id'] for s in body['data']['shots']], ['mannequin_ghost', 'man_front', 'man_editorial'])
         self.assertEqual(body['data']['shots'][0]['engine'], 'kolors')
-        self.assertEqual(body['data']['shots'][1]['engine'], 'kolors')
         self.assertTrue(body['data']['shots'][0]['data_url'].startswith('data:image/jpeg;base64,'))
 
-        # 2) If Kolors fails, rotates cleanly to IDM-VTON / Nymbo mirrors
+        # 2) If Kolors fails on models mode, rotates cleanly to IDM-VTON / Nymbo mirrors
         mock_kolors.side_effect = [RuntimeError('kolors_queue_full')]
         mock_idm.side_effect = [RuntimeError('zerogpu_quota'), img_bytes]
         res2 = self.client.post('/api/intake_photoshoot', {
@@ -228,6 +229,7 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
             'subcategoryid': self.sub.id,
             'color': 'Brown',
             'model_gender': 'men',
+            'shot_mode': 'models',
             'shot_count': 1,
             'icon': _fake_jpeg('sweater2.jpg'),
         })

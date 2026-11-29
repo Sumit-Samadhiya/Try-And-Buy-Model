@@ -255,9 +255,9 @@ def Intake_Photoshoot(request):
     cat = MainCategory.objects.filter(pk=request.data.get('maincategoryid')).first()
     sub = MySubCategory.objects.filter(pk=request.data.get('subcategoryid')).first()
     try:
-        shot_count = max(1, min(2, int(request.data.get('shot_count') or 2)))
+        shot_count = max(1, min(3, int(request.data.get('shot_count') or 3)))
     except (TypeError, ValueError):
-        shot_count = 2
+        shot_count = 3
 
     res = generate_ecommerce_photoshoot(
         opt_bytes,
@@ -268,6 +268,7 @@ def Intake_Photoshoot(request):
         product_name=str(request.data.get('product_name') or ''),
         model_gender=str(request.data.get('model_gender') or 'auto'),
         shot_count=shot_count,
+        shot_mode=str(request.data.get('shot_mode') or 'all'),
     )
     if not res.get('shots'):
         return JsonResponse({'status': False, 'message': res.get('notice') or 'Unable to generate model photos.', 'data': res}, status=200)

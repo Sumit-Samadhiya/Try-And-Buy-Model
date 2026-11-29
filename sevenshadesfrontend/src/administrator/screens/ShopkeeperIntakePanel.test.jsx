@@ -190,10 +190,11 @@ test('generates AI model photoshoot images and appends them to captures', async 
         status: true,
         data: {
           shots: [
+            { id: 'mannequin_ghost', label: '3D Ghost Mannequin', mime_type: 'image/jpeg', data_url: 'data:image/jpeg;base64,g1' },
             { id: 'man_front', label: 'Model Front', mime_type: 'image/jpeg', data_url: 'data:image/jpeg;base64,abc' },
             { id: 'man_editorial', label: 'Model Editorial', mime_type: 'image/jpeg', data_url: 'data:image/jpeg;base64,def' },
           ],
-          notice: 'Generated 2 AI Model studio shot(s) using free Virtual Try-On!',
+          notice: 'Transferred outfit onto 3 studio photos!',
         },
       };
     }
@@ -216,4 +217,5 @@ test('generates AI model photoshoot images and appends them to captures', async 
   await waitFor(() => expect(postData).toHaveBeenCalledWith('intake_photoshoot', expect.any(FormData)));
   expect(await screen.findByAltText('Capture 2')).toBeInTheDocument();
   expect(await screen.findByAltText('Capture 3')).toBeInTheDocument();
+  expect(await screen.findByAltText('Capture 4')).toBeInTheDocument();
 });

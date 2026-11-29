@@ -6,13 +6,15 @@ import logging
 import os
 import re
 import uuid
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List
 
+import numpy as np
 import requests
 from django.conf import settings
-from PIL import Image, ImageEnhance, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 logger = logging.getLogger(__name__)
 
@@ -180,25 +182,159 @@ def _normalize_jpeg_bytes(raw_bytes, max_side=1200, quality=90):
     return out.getvalue()
 
 
-def _pick_studio_templates(category_name='', model_gender='auto', shot_count=2) -> List[Dict[str, object]]:
+def _pick_studio_templates(category_name='', model_gender='auto', shot_count=3, shot_mode='all') -> List[Dict[str, object]]:
     gender = (model_gender or 'auto').strip().lower()
+    mode = (shot_mode or 'all').strip().lower()
     cat = (category_name or '').strip().lower()
     is_women = gender == 'women' or (
         gender == 'auto' and any(k in cat for k in ('women', 'woman', 'girl', 'ladies', 'saree', 'kurti', 'dress'))
     )
+    ghost_tpl = {'id': 'mannequin_ghost', 'label': '3D Ghost Mannequin', 'path': STUDIO_TEMPLATE_DIR / 'mannequin_front.jpg', 'ghost': True}
     if is_women:
-        candidates = [
-            {'id': 'woman_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_front.jpg'},
-            {'id': 'woman_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_editorial.jpg'},
+        model_tpls = [
+            {'id': 'woman_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_front.jpg', 'ghost': False},
+            {'id': 'woman_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_editorial.jpg', 'ghost': False},
         ]
     else:
-        candidates = [
-            {'id': 'man_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_front.jpg'},
-            {'id': 'man_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_editorial.jpg'},
+        model_tpls = [
+            {'id': 'man_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_front.jpg', 'ghost': False},
+            {'id': 'man_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_editorial.jpg', 'ghost': False},
         ]
+
+    if mode == 'ghost':
+        candidates = [ghost_tpl]
+    elif mode == 'models':
+        candidates = model_tpls
+    else:
+        candidates = [ghost_tpl] + model_tpls
+
     existing = [c for c in candidates if c['path'].exists()]
-    count = max(1, min(2, int(shot_count or 2)))
+    count = max(1, min(3, int(shot_count or 3)))
     return existing[:count]
+
+
+def _extract_ghost_garment(res_bytes, tpl_bytes, is_upper=True):
+    """Isolate dressed upper garment from mannequin output onto pure #ffffff 4:5 catalog frame."""
+    if not is_upper:
+        return _normalize_jpeg_bytes(res_bytes)
+    try:
+        res = Image.open(io.BytesIO(res_bytes)).convert('RGB')
+        tpl = Image.open(io.BytesIO(tpl_bytes)).convert('RGB').resize(res.size, Image.Resampling.LANCZOS)
+        H, W = res.height, res.width
+        a = np.asarray(tpl, dtype=np.int16)
+        b = np.asarray(res, dtype=np.int16)
+        diff = np.abs(a - b).mean(axis=2)
+        sat = np.ptp(b, axis=2)
+
+        m = (diff > 30)
+        low_y = int(H * 0.625)
+        m[low_y:, :] &= (diff[low_y:, :] > 45) | (sat[low_y:, :] > 24)
+        m[low_y:, int(W * 0.28):int(W * 0.72)] &= (sat[low_y:, int(W * 0.28):int(W * 0.72)] > 24) | (diff[low_y:, int(W * 0.28):int(W * 0.72)] > 58)
+        m[int(H * 0.745):, :] = False
+
+        # Downscale 2x during morphological cleanup & BFS for sub-100ms speed
+        m_img = Image.fromarray(m.astype(np.uint8) * 255)
+        m_img = m_img.filter(ImageFilter.MinFilter(9)).filter(ImageFilter.MaxFilter(9))
+        m_img = m_img.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))
+        sw, sh = max(32, W // 2), max(32, H // 2)
+        sm = np.asarray(m_img.resize((sw, sh), Image.Resampling.NEAREST)) > 128
+
+        visited = np.zeros_like(sm, dtype=bool)
+        best_comp, best_size = None, 0
+        for sy in range(sh):
+            for sx in range(sw):
+                if sm[sy, sx] and not visited[sy, sx]:
+                    q = deque([(sy, sx)])
+                    visited[sy, sx] = True
+                    comp = []
+                    while q:
+                        cy, cx = q.popleft()
+                        comp.append((cy, cx))
+                        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                            if 0 <= ny < sh and 0 <= nx < sw and sm[ny, nx] and not visited[ny, nx]:
+                                visited[ny, nx] = True
+                                q.append((ny, nx))
+                    if len(comp) > best_size:
+                        best_size = len(comp)
+                        best_comp = comp
+
+        if not best_comp or best_size < (sh * sw * 0.015):
+            return _normalize_jpeg_bytes(res_bytes)
+
+        clean_sm = np.zeros_like(sm, dtype=bool)
+        ys_c, xs_c = zip(*best_comp)
+        clean_sm[ys_c, xs_c] = True
+
+        # Fill enclosed pinholes via border flood-fill
+        bg = np.zeros_like(clean_sm, dtype=bool)
+        q = deque([(0, 0), (0, sw - 1), (sh - 1, 0), (sh - 1, sw - 1)])
+        for y0, x0 in list(q):
+            if not clean_sm[y0, x0]:
+                bg[y0, x0] = True
+        while q:
+            cy, cx = q.popleft()
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < sh and 0 <= nx < sw and not clean_sm[ny, nx] and not bg[ny, nx]:
+                    bg[ny, nx] = True
+                    q.append((ny, nx))
+        clean_sm = ~bg
+
+        clean_m = np.asarray(Image.fromarray(clean_sm.astype(np.uint8) * 255).resize((W, H), Image.Resampling.BILINEAR)) > 128
+        res_arr = np.asarray(res, dtype=np.uint8).copy()
+        ys_g, xs_g = np.where(clean_m)
+        if not len(ys_g) or not len(xs_g):
+            return _normalize_jpeg_bytes(res_bytes)
+
+        # Textured curved inner back-collar bridge so open collar looks hollow in 3D
+        top_y = int(ys_g.min())
+        neck_band_h = int(H * 0.165)
+        x_lo, x_hi = int(W * 0.35), int(W * 0.65)
+        collar_sample = b[top_y:min(H, top_y + neck_band_h), x_lo:x_hi]
+        collar_smask = clean_m[top_y:min(H, top_y + neck_band_h), x_lo:x_hi]
+        valid_samples = collar_sample[collar_smask]
+        if len(valid_samples) > 40:
+            rng = np.random.default_rng(7)
+            for dy in range(6, min(neck_band_h, H - top_y)):
+                yy = top_y + dy
+                row_x = np.where(clean_m[yy, x_lo:x_hi])[0]
+                if len(row_x) >= 2:
+                    gaps = np.where(np.diff(row_x) > 8)[0]
+                    if len(gaps) > 0:
+                        g0 = x_lo + int(row_x[gaps[0]])
+                        g1 = x_lo + int(row_x[gaps[0] + 1])
+                        span = g1 - g0
+                        if span > 8:
+                            mid_x = (g0 + g1) / 2.0
+                            xs_line = np.arange(g0, g1)
+                            norm_x = (xs_line - mid_x) / max(1.0, span / 2.0)
+                            arch_y = top_y + 12 + 10 * (norm_x ** 2)
+                            keep_cols = yy >= arch_y
+                            if keep_cols.any():
+                                cols = xs_line[keep_cols]
+                                nx = norm_x[keep_cols]
+                                picked = valid_samples[rng.integers(0, len(valid_samples), size=len(cols))].astype(np.float32)
+                                shade = (0.48 + 0.18 * (nx ** 2) + 0.10 * (dy / max(1, neck_band_h)))[:, None]
+                                res_arr[yy, cols] = np.clip(picked * shade, 14, 195).astype(np.uint8)
+                                clean_m[yy, cols] = True
+
+        soft = Image.fromarray(clean_m.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(1.2))
+        s_arr = np.asarray(soft, dtype=np.float32) / 255.0
+        white = np.full_like(res_arr, 255, dtype=np.float32)
+        comp = res_arr.astype(np.float32) * s_arr[..., None] + white * (1.0 - s_arr[..., None])
+        out = Image.fromarray(np.clip(comp, 0, 255).astype(np.uint8))
+
+        ys, xs = np.where(s_arr > 0.35)
+        pad = 24
+        crop = out.crop((max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad), min(W, int(xs.max()) + pad), min(H, int(ys.max()) + pad)))
+        crop.thumbnail((820, 1020), Image.Resampling.LANCZOS)
+        card = Image.new('RGB', (960, 1200), (255, 255, 255))
+        card.paste(crop, ((960 - crop.width) // 2, (1200 - crop.height) // 2))
+        buf = io.BytesIO()
+        card.save(buf, format='JPEG', quality=90, optimize=True)
+        return buf.getvalue()
+    except Exception as exc:
+        logger.warning('Ghost garment extraction fallback: %s', exc)
+        return _normalize_jpeg_bytes(res_bytes)
 
 
 def _pick_garment_type(category_name='', subcategory_name=''):
@@ -407,9 +543,10 @@ def generate_ecommerce_photoshoot(
     color_hint='',
     product_name='',
     model_gender='auto',
-    shot_count=2,
+    shot_count=3,
+    shot_mode='all',
 ):
-    """Transfer an uploaded garment onto bundled studio model photos via open-source VTON mirrors (no Gemini)."""
+    """Generate 3D Ghost Mannequin & AI Model studio photos from a single garment upload (no Gemini)."""
     if not image_bytes:
         return {'shots': [], 'quota_exhausted': False, 'notice': 'No garment photo provided.'}
 
@@ -417,7 +554,12 @@ def generate_ecommerce_photoshoot(
         part for part in [(color_hint or '').strip(), (product_name or '').strip(), (subcategory_name or category_name or 'garment').strip()] if part
     )
     garment_type = _pick_garment_type(category_name, subcategory_name)
-    templates = _pick_studio_templates(category_name=category_name, model_gender=model_gender, shot_count=shot_count)
+    templates = _pick_studio_templates(
+        category_name=category_name,
+        model_gender=model_gender,
+        shot_count=shot_count,
+        shot_mode=shot_mode,
+    )
     hf_token = (getattr(settings, 'HF_TOKEN', '') or os.environ.get('HF_TOKEN', '')).strip()
 
     engines = [
@@ -435,6 +577,8 @@ def generate_ecommerce_photoshoot(
             try:
                 out_bytes = runner(person_bytes)
                 if out_bytes:
+                    if tpl.get('ghost'):
+                        out_bytes = _extract_ghost_garment(out_bytes, person_bytes, is_upper=(garment_type != 'lower_body'))
                     return (
                         {
                             'id': tpl['id'],
@@ -455,7 +599,7 @@ def generate_ecommerce_photoshoot(
 
     shots = []
     quota_hit = False
-    max_workers = max(1, min(2, len(templates)))
+    max_workers = max(1, min(3, len(templates)))
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         for shot_obj, hit_quota in pool.map(_run_template, templates):
             if hit_quota:
