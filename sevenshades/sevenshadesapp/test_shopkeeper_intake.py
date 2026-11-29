@@ -193,9 +193,10 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         self.assertTrue(data['data_url'].startswith('data:image/jpeg;base64,'))
 
     @patch('sevenshadesapp.intake_ai._call_idm_vton_space')
+    @patch('sevenshadesapp.intake_ai._call_catvton_gradio')
     @patch('sevenshadesapp.intake_ai._call_fashn_vton_space')
     @patch('sevenshadesapp.intake_ai._call_kolors_gradio')
-    def test_photoshoot_transfers_outfit_and_rotates_mirrors(self, mock_kolors, mock_fashn, mock_idm):
+    def test_photoshoot_transfers_outfit_and_rotates_mirrors(self, mock_kolors, mock_fashn, mock_cat, mock_idm):
         anon = self.client.__class__()
         self.assertEqual(anon.post('/api/intake_photoshoot', {'icon': _fake_jpeg('s.jpg')}).status_code, 401)
 
@@ -222,9 +223,10 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         self.assertEqual(body['data']['shots'][0]['engine'], 'kolors')
         self.assertTrue(body['data']['shots'][0]['data_url'].startswith('data:image/jpeg;base64,'))
 
-        # 2) If Kolors fails on models mode, rotates cleanly to FASHN VTON / IDM-VTON mirrors
+        # 2) If Kolors fails on models mode, rotates cleanly to FASHN VTON / CatVTON mirrors
         mock_kolors.side_effect = [RuntimeError('kolors_queue_full')]
-        mock_fashn.side_effect = [RuntimeError('zerogpu_quota'), img_bytes]
+        mock_fashn.side_effect = [RuntimeError('zerogpu_quota'), RuntimeError('zerogpu_quota')]
+        mock_cat.side_effect = [img_bytes]
         res2 = self.client.post('/api/intake_photoshoot', {
             'maincategoryid': self.cat.id,
             'subcategoryid': self.sub.id,
@@ -235,10 +237,10 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
             'icon': _fake_jpeg('sweater2.jpg'),
         })
         self.assertEqual(res2.status_code, 200)
-        self.assertEqual(res2.json()['data']['shots'][0]['engine'], 'fashn_vton_mirror')
+        self.assertEqual(res2.json()['data']['shots'][0]['engine'], 'catvton')
         mock_idm.assert_not_called()
 
-        # 3) Ethnic women kurti picks woman_ethnic template automatically
+        # 3) Ethnic women kurti picks woman_ethnic; casual top picks woman_walk as second shot
         mock_kolors.side_effect = [img_bytes]
         res3 = self.client.post('/api/intake_photoshoot', {
             'category_name': 'Women',
@@ -249,5 +251,16 @@ class ShopkeeperIntakeWorkflowTests(TestCase):
         })
         self.assertEqual(res3.status_code, 200)
         self.assertEqual(res3.json()['data']['shots'][0]['id'], 'woman_ethnic')
+
+        mock_kolors.side_effect = [img_bytes, img_bytes]
+        res4 = self.client.post('/api/intake_photoshoot', {
+            'category_name': 'Women',
+            'subcategory_name': 'Top',
+            'shot_mode': 'models',
+            'shot_count': 2,
+            'icon': _fake_jpeg('top.jpg'),
+        })
+        self.assertEqual(res4.status_code, 200)
+        self.assertEqual([s['id'] for s in res4.json()['data']['shots']], ['woman_front', 'woman_walk'])
 
 

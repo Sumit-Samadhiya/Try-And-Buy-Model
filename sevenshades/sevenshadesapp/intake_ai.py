@@ -197,19 +197,27 @@ def _pick_studio_templates(
         gender == 'auto' and any(k in text for k in ('women', 'woman', 'girl', 'ladies', 'saree', 'kurti', 'kurta', 'anarkali', 'salwar', 'dress'))
     )
     is_ethnic = any(k in text for k in ('kurti', 'kurta', 'saree', 'ethnic', 'anarkali', 'salwar', 'lehenga', 'dupatta'))
-    is_casual = any(k in text for k in ('tee', 't-shirt', 'tshirt', 'casual', 'hoodie', 'jacket', 'denim', 'oversized', 'polo'))
+    is_casual = any(k in text for k in ('tee', 't-shirt', 'tshirt', 'casual', 'hoodie', 'jacket', 'denim', 'oversized', 'polo', 'top', 'jean'))
+    is_short_sleeve = any(k in text for k in ('half sleeve', 'short sleeve', 'sleeveless', 'tee', 't-shirt', 'tshirt', 'polo'))
 
-    ghost_tpl = {'id': 'mannequin_ghost', 'label': '3D Ghost Mannequin', 'path': STUDIO_TEMPLATE_DIR / 'mannequin_front.jpg', 'ghost': True}
+    ghost_path = (
+        STUDIO_TEMPLATE_DIR / 'mannequin_front_v2.jpg'
+        if is_short_sleeve and (STUDIO_TEMPLATE_DIR / 'mannequin_front_v2.jpg').exists()
+        else STUDIO_TEMPLATE_DIR / 'mannequin_front.jpg'
+    )
+    ghost_tpl = {'id': 'mannequin_ghost', 'label': '3D Ghost Mannequin', 'path': ghost_path, 'ghost': True}
     if is_women:
         first_women = (
             {'id': 'woman_ethnic', 'label': 'Model Ethnic', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_ethnic.jpg', 'ghost': False}
             if is_ethnic and (STUDIO_TEMPLATE_DIR / 'woman_studio_ethnic.jpg').exists()
             else {'id': 'woman_front', 'label': 'Model Front', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_front.jpg', 'ghost': False}
         )
-        model_tpls = [
-            first_women,
-            {'id': 'woman_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_editorial.jpg', 'ghost': False},
-        ]
+        second_women = (
+            {'id': 'woman_walk', 'label': 'Model Walk', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_walk.jpg', 'ghost': False}
+            if is_casual and not is_ethnic and (STUDIO_TEMPLATE_DIR / 'woman_studio_walk.jpg').exists()
+            else {'id': 'woman_editorial', 'label': 'Model Editorial', 'path': STUDIO_TEMPLATE_DIR / 'woman_studio_editorial.jpg', 'ghost': False}
+        )
+        model_tpls = [first_women, second_women]
     else:
         first_men = (
             {'id': 'man_casual', 'label': 'Model Casual', 'path': STUDIO_TEMPLATE_DIR / 'man_studio_casual.jpg', 'ghost': False}
@@ -581,6 +589,34 @@ def _call_fashn_vton_space(base_url, person_bytes, garment_bytes, garment_type='
     return _consume_gradio_sse(sse, f'{base_url}/gradio_api', headers)
 
 
+def _call_catvton_gradio(person_bytes, garment_bytes, garment_type='upper_body', hf_token='', timeout_sec=80):
+    base_url = 'https://multimodalart-catvton-zerogpu.hf.space'
+    headers = {'Authorization': f'Bearer {hf_token}'} if hf_token else {}
+    p_path, g_path = _upload_gradio_pair(base_url, '/gradio_api', person_bytes, garment_bytes, headers)
+    cloth_map = {'lower_body': 'lower', 'dresses': 'overall'}
+    cloth_type = cloth_map.get(garment_type, 'upper')
+    call_res = requests.post(
+        f'{base_url}/gradio_api/call/submit_function',
+        headers=headers,
+        json={
+            'data': [
+                {'background': {'path': p_path, 'meta': {'_type': 'gradio.FileData'}}, 'layers': [], 'composite': None},
+                {'path': g_path, 'meta': {'_type': 'gradio.FileData'}},
+                cloth_type,
+                35,
+                2.5,
+                42,
+                'result only',
+            ]
+        },
+        timeout=20,
+    )
+    call_res.raise_for_status()
+    eid = call_res.json()['event_id']
+    sse = requests.get(f'{base_url}/gradio_api/call/submit_function/{eid}', headers=headers, stream=True, timeout=timeout_sec)
+    return _consume_gradio_sse(sse, f'{base_url}/gradio_api', headers)
+
+
 def generate_ecommerce_photoshoot(
     image_bytes,
     mime_type='image/jpeg',
@@ -618,6 +654,7 @@ def generate_ecommerce_photoshoot(
             ('kolors', lambda p: _call_kolors_gradio(p, image_bytes)),
             ('fashn_vton', lambda p: _call_fashn_vton_space('https://fashn-ai-fashn-vton-1-5.hf.space', p, image_bytes, garment_type=garment_type, hf_token=tok)),
             ('fashn_vton_mirror', lambda p: _call_fashn_vton_space('https://nymbo-fashn-vton-1-5.hf.space', p, image_bytes, garment_type=garment_type, hf_token=tok)),
+            ('catvton', lambda p: _call_catvton_gradio(p, image_bytes, garment_type=garment_type, hf_token=tok)),
             ('idm_vton', lambda p: _call_idm_vton_space('https://yisol-idm-vton.hf.space', p, image_bytes, garment_des, hf_token=tok)),
             ('nymbo_vton', lambda p: _call_idm_vton_space('https://nymbo-virtual-try-on.hf.space', p, image_bytes, garment_des, hf_token=tok)),
             ('leffa', lambda p: _call_leffa_gradio(p, image_bytes, garment_type=garment_type, hf_token=tok)),
