@@ -1,12 +1,35 @@
 /**
  * 100% Free Client-Side E-Commerce Studio Photo Processor.
  * Uses @imgly/background-removal (ONNX WASM/WebGPU in browser) + HTML5 Canvas
- * to strip messy shop backgrounds and place garments onto a 4:5 studio frame
- * with soft natural drop shadow — zero server cost, zero API keys, zero watermarks.
+ * to remove messy backgrounds, balance shop lighting, straighten tilt, and compose
+ * garments onto 4:5 e-commerce studio scenes — zero server cost or watermarks.
  */
 
 const CANVAS_W = 960;
 const CANVAS_H = 1200;
+
+export const STUDIO_BACKDROPS = [
+  { id: 'warm_studio', label: 'Warm Studio', swatch: '#f5f6f2' },
+  { id: 'pure_white', label: 'Pure White', swatch: '#ffffff' },
+  { id: 'cool_concrete', label: 'Concrete', swatch: '#dde2e8' },
+  { id: 'boutique_linen', label: 'Warm Linen', swatch: '#e8dccb' },
+  { id: 'soft_editorial', label: 'Editorial', swatch: '#f3e7e7' },
+];
+
+export const STUDIO_LIGHTING = [
+  { id: 'crisp', label: 'Studio Crisp', filter: 'contrast(1.06) brightness(1.04) saturate(1.06)' },
+  { id: 'natural', label: 'Natural', filter: 'contrast(1.02) brightness(1.01) saturate(1.01)' },
+  { id: 'vibrant', label: 'Fabric Pop', filter: 'contrast(1.10) brightness(1.04) saturate(1.14)' },
+];
+
+export const DEFAULT_STUDIO_OPTIONS = {
+  backdrop: 'warm_studio',
+  lighting: 'crisp',
+  rotateDeg: 0,
+  fitRatio: 0.80,
+  autoWhiteBalance: true,
+  badgeText: '',
+};
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -62,68 +85,167 @@ function findAlphaBounds(ctx, w, h) {
   };
 }
 
-export async function composeStudioEcomPhoto(cutoutBlob, originalName = 'garment.jpg') {
+function applyAutoWhiteBalance(ctx, bounds) {
+  try {
+    const imgData = ctx.getImageData(bounds.x, bounds.y, bounds.w, bounds.h);
+    const data = imgData.data;
+    let sumR = 0, sumG = 0, sumB = 0, count = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      if (data[i + 3] > 48) {
+        sumR += data[i];
+        sumG += data[i + 1];
+        sumB += data[i + 2];
+        count += 1;
+      }
+    }
+    if (count < 25) return;
+
+    const avgR = sumR / count;
+    const avgG = sumG / count;
+    const avgB = sumB / count;
+    const avgLuma = (avgR + avgG + avgB) / 3;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    // Gentle grey-world blend (40%) so colored shirts stay accurate while yellow tube-light casts soften.
+    const gainR = 1 + (clamp(avgLuma / Math.max(20, avgR), 0.90, 1.12) - 1) * 0.4;
+    const gainG = 1 + (clamp(avgLuma / Math.max(20, avgG), 0.90, 1.12) - 1) * 0.4;
+    const gainB = 1 + (clamp(avgLuma / Math.max(20, avgB), 0.90, 1.12) - 1) * 0.4;
+    const lift = avgLuma < 95 ? clamp((105 - avgLuma) * 0.25, 0, 16) : 0;
+
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 10) {
+        data[i] = clamp(Math.round(data[i] * gainR + lift), 0, 255);
+        data[i + 1] = clamp(Math.round(data[i + 1] * gainG + lift), 0, 255);
+        data[i + 2] = clamp(Math.round(data[i + 2] * gainB + lift), 0, 255);
+      }
+    }
+    ctx.putImageData(imgData, bounds.x, bounds.y);
+  } catch {
+    // Ignore pixel-read failures on synthetic or restricted canvases.
+  }
+}
+
+function drawBackdrop(ctx, backdropId) {
+  if (backdropId === 'pure_white') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    return;
+  }
+
+  const palettes = {
+    warm_studio: ['#fcfcf9', '#f5f6f2', '#ebede8'],
+    cool_concrete: ['#f1f3f6', '#e2e6ec', '#ccd3dd'],
+    boutique_linen: ['#f7f1e7', '#ecdfcd', '#d8c3a9'],
+    soft_editorial: ['#fcf7f7', '#f5ebeb', '#e8d7d7'],
+  };
+  const [inner, mid, outer] = palettes[backdropId] || palettes.warm_studio;
+  const bgGrad = ctx.createRadialGradient(
+    CANVAS_W * 0.5, CANVAS_H * 0.36, CANVAS_W * 0.1,
+    CANVAS_W * 0.5, CANVAS_H * 0.45, CANVAS_H * 0.72
+  );
+  bgGrad.addColorStop(0, inner);
+  bgGrad.addColorStop(0.65, mid);
+  bgGrad.addColorStop(1, outer);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Subtle floor horizon depth for editorial & concrete studio scenes.
+  if (backdropId === 'cool_concrete' || backdropId === 'boutique_linen') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.035)';
+    ctx.fillRect(0, CANVAS_H * 0.80, CANVAS_W, CANVAS_H * 0.20);
+    ctx.restore();
+  }
+}
+
+export async function composeStudioEcomPhoto(cutoutBlob, originalName = 'garment.jpg', options = {}) {
+  const opts = { ...DEFAULT_STUDIO_OPTIONS, ...options };
   const url = URL.createObjectURL(cutoutBlob);
   try {
     const img = await loadImage(url);
 
-    // Draw cutout onto temp canvas to tightly trim transparent borders
+    // Draw cutout onto temp canvas to trim transparent margins & optionally auto-balance lighting.
     const tmp = document.createElement('canvas');
     tmp.width = img.width;
     tmp.height = img.height;
     const tCtx = tmp.getContext('2d', { willReadFrequently: true });
     tCtx.drawImage(img, 0, 0);
     const bounds = findAlphaBounds(tCtx, tmp.width, tmp.height);
+    if (opts.autoWhiteBalance) {
+      applyAutoWhiteBalance(tCtx, bounds);
+    }
 
-    // Build 4:5 e-commerce studio canvas
     const out = document.createElement('canvas');
     out.width = CANVAS_W;
     out.height = CANVAS_H;
     const ctx = out.getContext('2d');
+    drawBackdrop(ctx, opts.backdrop);
 
-    // Clean warm-ivory studio backdrop with softbox radial falloff
-    const bgGrad = ctx.createRadialGradient(
-      CANVAS_W * 0.5, CANVAS_H * 0.36, CANVAS_W * 0.1,
-      CANVAS_W * 0.5, CANVAS_H * 0.45, CANVAS_H * 0.72
-    );
-    bgGrad.addColorStop(0, '#fcfcf9');
-    bgGrad.addColorStop(0.65, '#f5f6f2');
-    bgGrad.addColorStop(1, '#ebede8');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    // Compute scale considering rotation angle so no garment edge gets clipped.
+    const rad = ((Number(opts.rotateDeg) || 0) * Math.PI) / 180;
+    const absCos = Math.abs(Math.cos(rad));
+    const absSin = Math.abs(Math.sin(rad));
+    const rotW = bounds.w * absCos + bounds.h * absSin;
+    const rotH = bounds.w * absSin + bounds.h * absCos;
 
-    // Scale garment neatly to ~80% of studio canvas
-    const maxW = CANVAS_W * 0.80;
-    const maxH = CANVAS_H * 0.82;
-    const fitScale = Math.min(maxW / bounds.w, maxH / bounds.h);
+    const fitRatio = Math.max(0.65, Math.min(0.92, Number(opts.fitRatio) || 0.80));
+    const maxW = CANVAS_W * fitRatio;
+    const maxH = CANVAS_H * (fitRatio + 0.02);
+    const fitScale = Math.min(maxW / Math.max(1, rotW), maxH / Math.max(1, rotH));
+
     const drawW = Math.round(bounds.w * fitScale);
     const drawH = Math.round(bounds.h * fitScale);
-    const dx = Math.round((CANVAS_W - drawW) / 2);
-    const dy = Math.round((CANVAS_H - drawH) / 2) - 12;
+    const centerX = CANVAS_W / 2;
+    const centerY = CANVAS_H / 2 - 12;
+    const visualBottomY = centerY + (rotH * fitScale) / 2;
 
-    // Grounded soft floor shadow ellipse below garment
+    // Grounded soft floor shadow ellipse below garment.
     ctx.save();
+    const floorRadiusX = Math.max(60, (rotW * fitScale) * 0.44);
     const floorGrad = ctx.createRadialGradient(
-      CANVAS_W / 2, dy + drawH + 18, 12,
-      CANVAS_W / 2, dy + drawH + 18, drawW * 0.46
+      centerX, visualBottomY + 18, 12,
+      centerX, visualBottomY + 18, floorRadiusX
     );
-    floorGrad.addColorStop(0, 'rgba(15, 23, 42, 0.14)');
+    floorGrad.addColorStop(0, 'rgba(15, 23, 42, 0.16)');
     floorGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.fillStyle = floorGrad;
     ctx.beginPath();
-    ctx.ellipse(CANVAS_W / 2, dy + drawH + 18, drawW * 0.46, 26, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, visualBottomY + 18, floorRadiusX, 26, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Draw garment with soft directional studio drop shadow & subtle lighting lift
+    // Draw garment centered & rotated with soft studio wrap drop shadow & lighting preset.
+    const lightingPreset = STUDIO_LIGHTING.find(l => l.id === opts.lighting) || STUDIO_LIGHTING[0];
     ctx.save();
+    ctx.translate(centerX, centerY);
+    if (rad !== 0) ctx.rotate(rad);
     ctx.shadowColor = 'rgba(15, 23, 42, 0.18)';
     ctx.shadowBlur = 32;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 16;
-    ctx.filter = 'contrast(1.04) brightness(1.03) saturate(1.05)';
-    ctx.drawImage(tmp, bounds.x, bounds.y, bounds.w, bounds.h, dx, dy, drawW, drawH);
+    ctx.filter = lightingPreset.filter;
+    ctx.drawImage(tmp, bounds.x, bounds.y, bounds.w, bounds.h, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
+
+    // Optional clean e-commerce brand stamp in bottom corner.
+    if (opts.badgeText) {
+      ctx.save();
+      ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+      const label = String(opts.badgeText).trim().toUpperCase().slice(0, 24);
+      const metrics = ctx.measureText(label);
+      const pillW = metrics.width + 36;
+      const pillH = 40;
+      const px = CANVAS_W - pillW - 36;
+      const py = CANVAS_H - pillH - 34;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+      ctx.beginPath();
+      ctx.roundRect(px, py, pillW, pillH, 20);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + 18, py + pillH / 2 + 1);
+      ctx.restore();
+    }
 
     const jpegBlob = await new Promise((resolve, reject) =>
       out.toBlob(b => (b ? resolve(b) : reject(new Error('Studio export failed'))), 'image/jpeg', 0.90)
@@ -135,7 +257,7 @@ export async function composeStudioEcomPhoto(cutoutBlob, originalName = 'garment
   }
 }
 
-export async function createFreeStudioPhoto(file, onStatus) {
+export async function createFreeStudioPhoto(file, onStatus, options = {}) {
   if (onStatus) onStatus('Preparing photo…');
   const prepared = await downscaleForInference(file, 1400);
 
@@ -155,7 +277,7 @@ export async function createFreeStudioPhoto(file, onStatus) {
     },
   });
 
-  if (onStatus) onStatus('Creating 4:5 studio frame…');
-  const studioFile = await composeStudioEcomPhoto(cutoutBlob, file.name);
-  return { file: studioFile, mode: 'browser_ai' };
+  if (onStatus) onStatus('Creating 4:5 e-commerce studio photo…');
+  const studioFile = await composeStudioEcomPhoto(cutoutBlob, file.name, options);
+  return { file: studioFile, cutoutBlob, mode: 'browser_ai' };
 }

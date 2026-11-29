@@ -27,7 +27,23 @@ import {
 } from '@mui/material';
 import { getData, postData, serverURL } from '../../services/FetchDjangoApiServices';
 import imageUrl from '../../services/imageUrl';
-import { createFreeStudioPhoto } from '../../services/studioPhotoProcessor';
+import {
+  composeStudioEcomPhoto,
+  createFreeStudioPhoto,
+  DEFAULT_STUDIO_OPTIONS,
+  STUDIO_BACKDROPS,
+  STUDIO_LIGHTING,
+} from '../../services/studioPhotoProcessor';
+
+const dropIndexedKey = (prev, idx) => {
+  const next = {};
+  Object.entries(prev).forEach(([k, val]) => {
+    const num = Number(k);
+    if (num < idx) next[num] = val;
+    else if (num > idx) next[num - 1] = val;
+  });
+  return next;
+};
 
 const QUICK_SIZES = ['Free Size', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 const STORAGE_KEY = 'doordrape_quick_intake_defaults';
@@ -72,6 +88,8 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
   const [customSize, setCustomSize] = useState('');
   const [files, setFiles] = useState([]);
   const [originalFiles, setOriginalFiles] = useState({});
+  const [cutoutBlobs, setCutoutBlobs] = useState({});
+  const [studioOptions, setStudioOptions] = useState({});
   const [fileKey, setFileKey] = useState(0);
   const [polishingIndex, setPolishingIndex] = useState(null);
   const [polishStatus, setPolishStatus] = useState('');
@@ -184,15 +202,9 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
 
   const removeFileAt = idx => {
     setFiles(prev => prev.filter((_, i) => i !== idx));
-    setOriginalFiles(prev => {
-      const next = {};
-      Object.entries(prev).forEach(([k, val]) => {
-        const num = Number(k);
-        if (num < idx) next[num] = val;
-        else if (num > idx) next[num - 1] = val;
-      });
-      return next;
-    });
+    setOriginalFiles(prev => dropIndexedKey(prev, idx));
+    setCutoutBlobs(prev => dropIndexedKey(prev, idx));
+    setStudioOptions(prev => dropIndexedKey(prev, idx));
   };
 
   const undoStudioAt = idx => {
@@ -204,6 +216,16 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
       delete next[idx];
       return next;
     });
+    setCutoutBlobs(prev => {
+      const next = { ...prev };
+      delete next[idx];
+      return next;
+    });
+    setStudioOptions(prev => {
+      const next = { ...prev };
+      delete next[idx];
+      return next;
+    });
     setSuccess('Restored original photo.');
   };
 
@@ -211,18 +233,25 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
     const target = files[idx];
     if (!target || busy || polishingIndex !== null) return;
     const sourceFile = originalFiles[idx] || target;
+    const opts = studioOptions[idx] || DEFAULT_STUDIO_OPTIONS;
     setPolishingIndex(idx);
     setPolishStatus('Starting free browser AI…');
     setError('');
     setSuccess('');
 
     try {
-      const { file: studioFile } = await createFreeStudioPhoto(sourceFile, statusText => setPolishStatus(statusText));
+      const { file: studioFile, cutoutBlob } = await createFreeStudioPhoto(
+        sourceFile,
+        statusText => setPolishStatus(statusText),
+        opts
+      );
       setOriginalFiles(prev => ({ ...prev, [idx]: sourceFile }));
+      if (cutoutBlob) setCutoutBlobs(prev => ({ ...prev, [idx]: cutoutBlob }));
+      setStudioOptions(prev => ({ ...prev, [idx]: opts }));
       setFiles(prev => prev.map((f, i) => (i === idx ? studioFile : f)));
       setPolishStatus('');
       setPolishingIndex(null);
-      setSuccess('Free AI background removed & 4:5 Studio photo ready! Tap ↩ Undo if you prefer the original.');
+      setSuccess('4:5 E-Commerce Studio photo ready! Open 🔍 Preview to switch scenes, lighting, rotate or undo.');
       return;
     } catch {
       // Fall back to server studio polish if browser WASM is blocked or unsupported.
@@ -246,6 +275,21 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
       setSuccess(res.data.notice || 'Studio photo ready.');
     } else {
       setError(res?.message || 'Could not enhance photo.');
+    }
+  };
+
+  const updateStudioStyle = async (idx, patch) => {
+    const prevOpts = studioOptions[idx] || DEFAULT_STUDIO_OPTIONS;
+    const nextOpts = { ...prevOpts, ...patch };
+    setStudioOptions(prev => ({ ...prev, [idx]: nextOpts }));
+    const cutout = cutoutBlobs[idx];
+    const sourceFile = originalFiles[idx] || files[idx];
+    if (!cutout || !sourceFile || polishingIndex !== null) return;
+    try {
+      const restyled = await composeStudioEcomPhoto(cutout, sourceFile.name, nextOpts);
+      setFiles(prev => prev.map((f, i) => (i === idx ? restyled : f)));
+    } catch {
+      setError('Could not update studio style.');
     }
   };
 
@@ -333,6 +377,8 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
       setColor('');
       setFiles([]);
       setOriginalFiles({});
+      setCutoutBlobs({});
+      setStudioOptions({});
       setFileKey(k => k + 1);
       loadIntake();
     } else {
@@ -1219,6 +1265,107 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                 </Box>
               )}
 
+              {polishStatus && polishingIndex === previewModal.index && (
+                <Alert severity="info" sx={{ py: 0.5 }}>
+                  {polishStatus}
+                </Alert>
+              )}
+
+              {cutoutBlobs[previewModal.index] && (() => {
+                const activeOpts = studioOptions[previewModal.index] || DEFAULT_STUDIO_OPTIONS;
+                return (
+                  <Paper variant="outlined" sx={{ p: 1.5, bgcolor: '#f8fafc', borderRadius: 2 }}>
+                    <Stack gap={1.25}>
+                      <Box>
+                        <Typography variant="caption" fontWeight={700} color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                          Backdrop Scene
+                        </Typography>
+                        <Stack direction="row" gap={0.75} flexWrap="wrap">
+                          {STUDIO_BACKDROPS.map(bg => (
+                            <Chip
+                              key={bg.id}
+                              size="small"
+                              label={bg.label}
+                              avatar={
+                                <Box
+                                  component="span"
+                                  sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: bg.swatch, border: '1px solid #94a3b8', ml: 0.5 }}
+                                />
+                              }
+                              color={activeOpts.backdrop === bg.id ? 'primary' : 'default'}
+                              variant={activeOpts.backdrop === bg.id ? 'filled' : 'outlined'}
+                              onClick={() => updateStudioStyle(previewModal.index, { backdrop: bg.id })}
+                            />
+                          ))}
+                        </Stack>
+                      </Box>
+
+                      <Box>
+                        <Typography variant="caption" fontWeight={700} color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                          Lighting &amp; Color Balance
+                        </Typography>
+                        <Stack direction="row" gap={0.75} flexWrap="wrap">
+                          {STUDIO_LIGHTING.map(light => (
+                            <Chip
+                              key={light.id}
+                              size="small"
+                              label={light.label}
+                              color={activeOpts.lighting === light.id ? 'primary' : 'default'}
+                              variant={activeOpts.lighting === light.id ? 'filled' : 'outlined'}
+                              onClick={() => updateStudioStyle(previewModal.index, { lighting: light.id })}
+                            />
+                          ))}
+                          <Chip
+                            size="small"
+                            label={activeOpts.autoWhiteBalance ? '✓ Auto Light Fix' : 'Auto Light Fix'}
+                            color={activeOpts.autoWhiteBalance ? 'success' : 'default'}
+                            variant={activeOpts.autoWhiteBalance ? 'filled' : 'outlined'}
+                            onClick={() => updateStudioStyle(previewModal.index, { autoWhiteBalance: !activeOpts.autoWhiteBalance })}
+                          />
+                        </Stack>
+                      </Box>
+
+                      <Box>
+                        <Typography variant="caption" fontWeight={700} color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                          Straighten, Framing &amp; Brand Tag
+                        </Typography>
+                        <Stack direction="row" gap={0.75} flexWrap="wrap" alignItems="center">
+                          <Button size="small" variant="outlined" onClick={() => updateStudioStyle(previewModal.index, { rotateDeg: (activeOpts.rotateDeg || 0) - 5 })}>
+                            ⟲ -5°
+                          </Button>
+                          <Button size="small" variant="outlined" onClick={() => updateStudioStyle(previewModal.index, { rotateDeg: 0 })}>
+                            0°
+                          </Button>
+                          <Button size="small" variant="outlined" onClick={() => updateStudioStyle(previewModal.index, { rotateDeg: (activeOpts.rotateDeg || 0) + 5 })}>
+                            ⟳ +5°
+                          </Button>
+                          <Button size="small" variant="outlined" onClick={() => updateStudioStyle(previewModal.index, { rotateDeg: (activeOpts.rotateDeg || 0) + 90 })}>
+                            ⟳ 90°
+                          </Button>
+                          {[0.72, 0.80, 0.90].map(ratio => (
+                            <Chip
+                              key={ratio}
+                              size="small"
+                              label={`Fit ${Math.round(ratio * 100)}%`}
+                              color={activeOpts.fitRatio === ratio ? 'primary' : 'default'}
+                              variant={activeOpts.fitRatio === ratio ? 'filled' : 'outlined'}
+                              onClick={() => updateStudioStyle(previewModal.index, { fitRatio: ratio })}
+                            />
+                          ))}
+                          <Chip
+                            size="small"
+                            label={activeOpts.badgeText ? '✓ Brand Tag' : '+ Brand Tag'}
+                            color={activeOpts.badgeText ? 'secondary' : 'default'}
+                            variant={activeOpts.badgeText ? 'filled' : 'outlined'}
+                            onClick={() => updateStudioStyle(previewModal.index, { badgeText: activeOpts.badgeText ? '' : 'SEVENSHADES' })}
+                          />
+                        </Stack>
+                      </Box>
+                    </Stack>
+                  </Paper>
+                );
+              })()}
+
               <Stack direction="row" gap={1} justifyContent="space-between" flexWrap="wrap">
                 <Stack direction="row" gap={1}>
                   {previews.length > 1 && (
@@ -1242,7 +1389,18 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
                     </>
                   )}
                 </Stack>
-                <Stack direction="row" gap={1}>
+                <Stack direction="row" gap={1} flexWrap="wrap">
+                  {!originalPreviews[previewModal.index] && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="secondary"
+                      onClick={() => makeStudioPhoto(previewModal.index)}
+                      disabled={busy || polishingIndex !== null}
+                    >
+                      {polishingIndex === previewModal.index ? 'Converting…' : '🪄 Convert to E-Commerce Studio'}
+                    </Button>
+                  )}
                   {originalPreviews[previewModal.index] && (
                     <Button
                       size="small"

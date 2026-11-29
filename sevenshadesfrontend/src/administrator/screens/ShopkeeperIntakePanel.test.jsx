@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ShopkeeperIntakePanel from './ShopkeeperIntakePanel';
 import { getData, postData } from '../../services/FetchDjangoApiServices';
-import { createFreeStudioPhoto } from '../../services/studioPhotoProcessor';
+import { composeStudioEcomPhoto, createFreeStudioPhoto } from '../../services/studioPhotoProcessor';
 
 jest.mock('../../services/FetchDjangoApiServices', () => ({
   getData: jest.fn(),
@@ -10,9 +10,14 @@ jest.mock('../../services/FetchDjangoApiServices', () => ({
   serverURL: 'http://localhost:8000',
 }));
 
-jest.mock('../../services/studioPhotoProcessor', () => ({
-  createFreeStudioPhoto: jest.fn(),
-}));
+jest.mock('../../services/studioPhotoProcessor', () => {
+  const actual = jest.requireActual('../../services/studioPhotoProcessor');
+  return {
+    ...actual,
+    createFreeStudioPhoto: jest.fn(),
+    composeStudioEcomPhoto: jest.fn(),
+  };
+});
 
 const catalog = {
   categories: [{ id: 1, maincategoryname: 'Men' }],
@@ -134,14 +139,35 @@ test('opens large photo preview for captured Original vs Studio photos and stagi
 
   createFreeStudioPhoto.mockResolvedValue({
     file: new File(['studio'], 'shirt1_studio.jpg', { type: 'image/jpeg' }),
+    cutoutBlob: new Blob(['cutout'], { type: 'image/png' }),
     mode: 'browser_ai',
   });
+  composeStudioEcomPhoto.mockResolvedValue(new File(['restyled'], 'shirt1_studio.jpg', { type: 'image/jpeg' }));
   fireEvent.click(screen.getByRole('button', { name: /Studio/i }));
   await waitFor(() => expect(createFreeStudioPhoto).toHaveBeenCalled());
 
   fireEvent.click(screen.getByLabelText('Preview photo 1'));
   expect(await screen.findByText('Original')).toBeInTheDocument();
   expect(screen.getByText('Studio')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByText('Pure White'));
+  await waitFor(() =>
+    expect(composeStudioEcomPhoto).toHaveBeenCalledWith(
+      expect.any(Blob),
+      'shirt1.jpg',
+      expect.objectContaining({ backdrop: 'pure_white' })
+    )
+  );
+  fireEvent.click(screen.getByText('Fabric Pop'));
+  fireEvent.click(screen.getByRole('button', { name: /⟳ \+5°/i }));
+  await waitFor(() =>
+    expect(composeStudioEcomPhoto).toHaveBeenCalledWith(
+      expect.any(Blob),
+      'shirt1.jpg',
+      expect.objectContaining({ backdrop: 'pure_white', lighting: 'vibrant', rotateDeg: 5 })
+    )
+  );
+
   fireEvent.click(screen.getByRole('button', { name: /Undo to Original/i }));
   expect(screen.queryByText('Studio')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
