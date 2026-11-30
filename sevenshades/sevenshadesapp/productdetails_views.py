@@ -53,6 +53,7 @@ def ProductDetails_Submit(request):
         pid = data.get('productid')
         if pid:
             cache.delete(f"product_details_{pid}")
+        cache.delete('user_home_bootstrap_v1')
     except IntegrityError:
         cleanup(names)
         return JsonResponse({'status':False,'message':'This product, colour, and size already exists.'},status=409)
@@ -143,6 +144,7 @@ def ProductDetails_BatchSubmit(request):
             created += 1
         if pid:
             cache.delete(f"product_details_{pid}")
+        cache.delete('user_home_bootstrap_v1')
     except IntegrityError:
         cleanup(names)
         return JsonResponse({'status': False, 'message': 'One or more selected sizes already exist for this product and colour.'}, status=409)

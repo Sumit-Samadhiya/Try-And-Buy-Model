@@ -6,6 +6,7 @@ import { getData, postData } from '../../services/FetchDjangoApiServices';
 import { validateFields } from '../../services/validation';
 import imageUrl from '../../services/imageUrl';
 import ShopkeeperIntakePanel from './ShopkeeperIntakePanel';
+import ShowcaseManager from './ShowcaseManager';
 
 const idOf = value => String(value?.id ?? value ?? '');
 const blank = {maincategoryid:'',subcategoryid:'',brandid:'',productid:'',productname:'',productsubname:'',description:'',qty:'0',price:'',offerprice:'0',color:'',size:'',offertype:'None',sku:''};
@@ -664,6 +665,7 @@ export default function CatalogWorkspace({variant = false, list = false}) {
 
   const isVariantsTab = activeTab === 'variants';
   const isIntakeTab = activeTab === 'intake';
+  const isShowcaseTab = activeTab === 'showcase';
   const rawRows = catalog ? (isVariantsTab ? catalog.variants : catalog.products) : [];
 
   const filtered = rawRows.filter(row => {
@@ -767,6 +769,8 @@ export default function CatalogWorkspace({variant = false, list = false}) {
           </Stack>
           {isIntakeTab ? (
             <ShopkeeperIntakePanel catalog={catalog} onCatalogChanged={load} />
+          ) : isShowcaseTab ? (
+            <ShowcaseManager categories={catalog.categories} />
           ) : (
             <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>
               <ProductForm variant={variant} catalog={catalog} onSaved={saved} />
@@ -778,7 +782,7 @@ export default function CatalogWorkspace({variant = false, list = false}) {
       {catalog && list && (
         <>
           <Paper variant="outlined" sx={{ p: 2 }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ mb: isIntakeTab ? 0 : 2 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ mb: (isIntakeTab || isShowcaseTab) ? 0 : 2 }}>
               <ButtonGroup size="small">
                 <Button
                   variant={activeTab === 'products' ? 'contained' : 'outlined'}
@@ -795,6 +799,13 @@ export default function CatalogWorkspace({variant = false, list = false}) {
                   🎨 All Variants & Stock ({catalog.variants.length})
                 </Button>
                 <Button
+                  variant={isShowcaseTab ? 'contained' : 'outlined'}
+                  onClick={() => { setActiveTab('showcase'); setPage(0); }}
+                  sx={{ fontWeight: 700 }}
+                >
+                  🌟 Homepage Showcase
+                </Button>
+                <Button
                   variant={isIntakeTab ? 'contained' : 'outlined'}
                   onClick={() => { setActiveTab('intake'); setPage(0); }}
                   sx={{ fontWeight: 700 }}
@@ -804,7 +815,7 @@ export default function CatalogWorkspace({variant = false, list = false}) {
               </ButtonGroup>
             </Stack>
 
-            {!isIntakeTab && (
+            {!(isIntakeTab || isShowcaseTab) && (
               <Stack direction={{ xs: 'column', md: 'row' }} gap={2}>
                 <TextField label="Search products" size="small" value={filters.q} onChange={e => change('q', e.target.value)} />
                 <TextField select size="small" label="Category" sx={{ minWidth: 150 }} value={filters.category} onChange={e => change('category', e.target.value)}>
@@ -829,6 +840,8 @@ export default function CatalogWorkspace({variant = false, list = false}) {
 
           {isIntakeTab ? (
             <ShopkeeperIntakePanel catalog={catalog} onCatalogChanged={load} />
+          ) : isShowcaseTab ? (
+            <ShowcaseManager categories={catalog.categories} />
           ) : (
             <Paper variant="outlined">
             <TableContainer>

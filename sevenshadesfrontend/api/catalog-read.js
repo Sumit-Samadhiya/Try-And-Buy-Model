@@ -5,15 +5,25 @@ module.exports = async function handler(req, res) {
   const resource = req.query.resource;
   if (typeof resource !== 'string') return res.status(400).json({ status: false });
   const [name, search = ''] = resource.split('?');
-  const allowed = new Set(['user_banner_list', 'user_maincategory_list', 'user_subcategory_list', 'user_product_list', 'user_productsdetails_by_id']);
+  const allowed = new Set([
+    'user_home_bootstrap',
+    'user_banner_list',
+    'user_maincategory_list',
+    'user_subcategory_list',
+    'user_product_list',
+    'user_productsdetails_by_id',
+    'user_products_maincategory',
+    'user_budget_bazaar_list',
+  ]);
   const params = new URLSearchParams(search);
-  if (!allowed.has(name) || [...params].some(([k, v]) => !['page', 'page_size', 'maincategoryid', 'subcategoryid', 'brandid', 'productid'].includes(k) || !/^[1-9][0-9]{0,5}$/.test(v)) ||
+  if (!allowed.has(name) || [...params].some(([k, v]) => !['page', 'page_size', 'maincategoryid', 'subcategoryid', 'brandid', 'productid', 'limit'].includes(k) || !/^[1-9][0-9]{0,5}$/.test(v)) ||
       (params.has('page_size') && Number(params.get('page_size')) > 48)) {
     return res.status(400).json({ status: false });
   }
   if (name === 'user_product_list' && (!params.has('page') || !params.has('page_size'))) return res.status(400).json({ status: false });
   if (name === 'user_productsdetails_by_id' && (!params.has('productid') || [...params.keys()].length !== 1)) return res.status(400).json({ status: false });
-  if (!['user_product_list', 'user_productsdetails_by_id'].includes(name) && search) return res.status(400).json({ status: false });
+  if (name === 'user_products_maincategory' && !params.has('maincategoryid')) return res.status(400).json({ status: false });
+  if (!['user_product_list', 'user_productsdetails_by_id', 'user_products_maincategory'].includes(name) && search) return res.status(400).json({ status: false });
   try {
     const origin = new URL(process.env.CATALOG_ORIGIN || process.env.REACT_APP_API_URL || 'https://doordrape-backend.onrender.com');
     if (origin.protocol !== 'https:') throw new Error('HTTPS origin required');

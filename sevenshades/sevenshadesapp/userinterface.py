@@ -5,11 +5,12 @@ from django.shortcuts import render
 from django.http.response import JsonResponse
 from rest_framework.parsers import JSONParser
 from rest_framework import status
-from sevenshadesapp.models import MainCategory,MySubCategory,Brands,Product,Banner,ProductDetails,BudgetDeal
+from sevenshadesapp.models import MainCategory,MySubCategory,Brands,Product,Banner,ProductDetails,BudgetDeal,CategoryShowcaseItem
 from sevenshadesapp.serializer import MainCategorySerializer,MySubCategorySerializer,MySubCategoryGetSerializer,BrandsSerializer,ProductGetSerializer,BannerSerializer,ProductDetailsGetSerializer
 from rest_framework.decorators import api_view
 
 logger = logging.getLogger(__name__)
+HOME_BOOTSTRAP_CACHE_KEY = 'user_home_bootstrap_v1'
 
 
 @api_view(['GET','POST','DELETE'])
@@ -230,21 +231,78 @@ def serialize_flipkart_color_listings(products_qs):
 
      return listings
 
+def get_maincategory_showcase_listings(maincategoryid, limit=6):
+     """Return curated showcase listings first (with admin-selected image/title/badge),
+     filling any remaining slots up to `limit` with newest products in that category.
+     """
+     curated_rows = list(
+          CategoryShowcaseItem.objects.filter(maincategoryid=maincategoryid, is_active=True)
+          .select_related('product', 'variant')
+          .order_by('order_index', 'id')
+     )
+     listings = []
+     used_product_ids = set()
+
+     if curated_rows:
+          curated_prod_ids = [r.product_id for r in curated_rows]
+          serialized = serialize_flipkart_color_listings(Product.objects.filter(pk__in=curated_prod_ids))
+          by_product = {}
+          for entry in serialized:
+               by_product.setdefault(entry['id'], []).append(entry)
+
+          for row in curated_rows:
+               candidates = by_product.get(row.product_id) or []
+               if not candidates:
+                    continue
+               chosen = candidates[0]
+               if row.variant_id and row.variant:
+                    target_color = (row.variant.color or '').strip().lower()
+                    chosen = next((c for c in candidates if (c.get('color') or '').strip().lower() == target_color), chosen)
+               card = dict(chosen)
+               if row.selected_image:
+                    card['icon'] = row.selected_image
+                    card['showcase_image'] = row.selected_image
+               if row.custom_badge:
+                    card['custom_badge'] = row.custom_badge
+               if row.custom_title:
+                    card['custom_title'] = row.custom_title
+               listings.append(card)
+               used_product_ids.add(row.product_id)
+               if limit and len(listings) >= limit:
+                    return listings[:limit]
+
+     remaining = (limit - len(listings)) if limit else None
+     if remaining is None or remaining > 0:
+          extra_qs = Product.objects.filter(maincategoryid=maincategoryid).exclude(pk__in=used_product_ids).order_by('-pk')
+          if remaining is not None:
+               extra_qs = extra_qs[:remaining]
+          # One card per product so a single product with multiple colors doesn't fill all 4 slots.
+          seen_extra_pids = set()
+          for entry in serialize_flipkart_color_listings(extra_qs):
+               if entry['id'] in seen_extra_pids:
+                    continue
+               seen_extra_pids.add(entry['id'])
+               listings.append(entry)
+               if limit and len(listings) >= limit:
+                    break
+     return listings
+
+
 @api_view(['GET','POST','DELETE'])
 def User_Products_Maincategory(request):
      try:
-          if request.method=='POST':
-               maincategoryid=request.data['maincategoryid']
-               limit = request.data.get('limit')
-               product_list=Product.objects.filter(maincategoryid=maincategoryid).order_by('pk')
-               if limit:
-                    try:
-                         limit_num = int(limit)
-                         if limit_num > 0:
-                              product_list = product_list[:limit_num]
-                    except (ValueError, TypeError):
-                         pass
-               data = serialize_flipkart_color_listings(product_list)
+          if request.method in ('GET', 'POST'):
+               maincategoryid = request.query_params.get('maincategoryid') if request.method == 'GET' else request.data.get('maincategoryid')
+               limit = request.query_params.get('limit') if request.method == 'GET' else request.data.get('limit')
+               if not maincategoryid:
+                    return JsonResponse({"data": [], "status": False}, safe=False)
+               try:
+                    limit_num = int(limit) if limit else 6
+                    if limit_num <= 0:
+                         limit_num = 6
+               except (ValueError, TypeError):
+                    limit_num = 6
+               data = get_maincategory_showcase_listings(maincategoryid, limit=limit_num)
                return JsonResponse({"data": data, "status": True})
           else:
                return JsonResponse({"data":[],"status":False},safe=False)
@@ -369,48 +427,87 @@ def get_deal_effective_products(deal):
     return Product.objects.filter(id__in=eligible_ids).select_related('maincategoryid', 'subcategoryid', 'brandid').prefetch_related('productdetails_set')
 
 
+def _get_budget_bazaar_list_data():
+    deals = BudgetDeal.objects.filter(is_active=True).select_related('maincategoryid', 'subcategoryid').order_by('order_index', 'id')
+    data = []
+    for d in deals:
+        sub_icon = str(d.subcategoryid.icon).strip() if d.subcategoryid and d.subcategoryid.icon else ''
+        main_icon = str(d.maincategoryid.icon).strip() if d.maincategoryid and d.maincategoryid.icon else ''
+
+        icon_url = str(d.icon).strip() if d.icon else ''
+        if icon_url:
+            clean_path = icon_url if icon_url.startswith('static/') else f'static/{icon_url}'
+            try:
+                if not (default_storage.exists(clean_path) or default_storage.exists(icon_url)):
+                    icon_url = sub_icon or main_icon or icon_url
+            except Exception:
+                pass
+        if not icon_url:
+            icon_url = sub_icon or main_icon
+
+        prod_count = get_deal_effective_products(d).count()
+        data.append({
+            'id': d.id,
+            'title': d.title,
+            'price_tag': d.price_tag,
+            'max_price': d.max_price,
+            'maincategoryid': d.maincategoryid_id,
+            'maincategoryname': d.maincategoryid.maincategoryname if d.maincategoryid else '',
+            'subcategoryid': d.subcategoryid_id,
+            'subcategoryname': d.subcategoryid.subcategoryname if d.subcategoryid else '',
+            'subcategory_icon': sub_icon,
+            'maincategory_icon': main_icon,
+            'icon': icon_url,
+            'tier_color': d.tier_color,
+            'order_index': d.order_index,
+            'selection_mode': d.selection_mode,
+            'product_count': prod_count,
+        })
+    return data
+
+
 @api_view(['GET'])
 def User_Budget_Bazaar_List(request):
     try:
-        deals = BudgetDeal.objects.filter(is_active=True).select_related('maincategoryid', 'subcategoryid').order_by('order_index', 'id')
-        data = []
-        for d in deals:
-            sub_icon = str(d.subcategoryid.icon).strip() if d.subcategoryid and d.subcategoryid.icon else ''
-            main_icon = str(d.maincategoryid.icon).strip() if d.maincategoryid and d.maincategoryid.icon else ''
-
-            icon_url = str(d.icon).strip() if d.icon else ''
-            if icon_url:
-                clean_path = icon_url if icon_url.startswith('static/') else f'static/{icon_url}'
-                try:
-                    if not (default_storage.exists(clean_path) or default_storage.exists(icon_url)):
-                        icon_url = sub_icon or main_icon or icon_url
-                except Exception:
-                    pass
-            if not icon_url:
-                icon_url = sub_icon or main_icon
-
-            prod_count = get_deal_effective_products(d).count()
-            data.append({
-                'id': d.id,
-                'title': d.title,
-                'price_tag': d.price_tag,
-                'max_price': d.max_price,
-                'maincategoryid': d.maincategoryid_id,
-                'maincategoryname': d.maincategoryid.maincategoryname if d.maincategoryid else '',
-                'subcategoryid': d.subcategoryid_id,
-                'subcategoryname': d.subcategoryid.subcategoryname if d.subcategoryid else '',
-                'subcategory_icon': sub_icon,
-                'maincategory_icon': main_icon,
-                'icon': icon_url,
-                'tier_color': d.tier_color,
-                'order_index': d.order_index,
-                'selection_mode': d.selection_mode,
-                'product_count': prod_count,
-            })
-        return JsonResponse({'data': data, 'status': True})
+        return JsonResponse({'data': _get_budget_bazaar_list_data(), 'status': True})
     except Exception as e:
         logger.exception('Error in User_Budget_Bazaar_List: %s', e)
         return JsonResponse({'data': [], 'status': False}, safe=False)
+
+
+@api_view(['GET'])
+def User_Home_Bootstrap(request):
+    """Single cached payload for homepage banners, categories, showcase collections, and deals."""
+    try:
+        cached = cache.get(HOME_BOOTSTRAP_CACHE_KEY)
+        if cached is not None:
+            return JsonResponse(cached)
+
+        banners = BannerSerializer(Banner.objects.all(), many=True).data
+        subcategories = MySubCategorySerializer(MySubCategory.objects.all(), many=True).data
+        maincategories = MainCategorySerializer(MainCategory.objects.all(), many=True).data
+
+        men_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'men'), None)
+        women_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'women'), None)
+
+        men_products = get_maincategory_showcase_listings(men_cat['id'], limit=4) if men_cat else []
+        women_products = get_maincategory_showcase_listings(women_cat['id'], limit=4) if women_cat else []
+        budget_deals = _get_budget_bazaar_list_data()
+
+        payload = {
+            'status': True,
+            'banners': banners,
+            'subcategories': subcategories,
+            'maincategories': maincategories,
+            'men_products': men_products,
+            'women_products': women_products,
+            'budget_deals': budget_deals,
+        }
+        cache.set(HOME_BOOTSTRAP_CACHE_KEY, payload, timeout=60)
+        return JsonResponse(payload)
+    except Exception as e:
+        logger.exception('Error in User_Home_Bootstrap: %s', e)
+        return JsonResponse({'status': False, 'message': 'Unable to load homepage collections.'}, status=500)
 
 
 @api_view(['GET'])

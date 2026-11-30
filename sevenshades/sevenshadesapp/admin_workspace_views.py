@@ -4,11 +4,12 @@ import re
 from django.db import transaction
 from django.db.models import Q, F, Sum, Case, When, Value, CharField
 from django.db.models.functions import Coalesce
+from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.http import JsonResponse
 from django.utils import timezone
 from rest_framework.decorators import api_view
-from .models import TryOrder, FinalOrder, SignUp, DeliveryRider, Product, ProductDetails, SupportTicket, DeliveryZone, ExcludedArea, BudgetDeal, MainCategory, MySubCategory
+from .models import TryOrder, FinalOrder, SignUp, DeliveryRider, Product, ProductDetails, SupportTicket, DeliveryZone, ExcludedArea, BudgetDeal, MainCategory, MySubCategory, CategoryShowcaseItem
 
 from .security import failure
 
@@ -553,6 +554,7 @@ def Admin_Budget_Bazaar_Save(request):
             )
             msg = 'Budget deal created successfully.'
 
+        cache.delete('user_home_bootstrap_v1')
         return JsonResponse({'status': True, 'message': msg, 'data': {'id': deal.id}})
     except Exception as e:
         logger.exception('Admin_Budget_Bazaar_Save error: %s', e)
@@ -717,7 +719,153 @@ def Admin_Budget_Bazaar_Delete(request):
         if not deal:
             return failure('Deal not found.', 404)
         deal.delete()
+        cache.delete('user_home_bootstrap_v1')
         return JsonResponse({'status': True, 'message': 'Budget deal deleted successfully.'})
     except Exception as e:
         logger.exception('Admin_Budget_Bazaar_Delete error: %s', e)
         return failure('Failed to delete budget deal.', 500)
+
+
+def _collect_product_gallery_images(product, variants):
+    """Collect deduplicated image paths from a product cover and all its variants."""
+    seen = set()
+    images = []
+    raw_sources = [str(product.icon or '')] + [str(v.icon or '') for v in variants]
+    for src in raw_sources:
+        for part in src.split(','):
+            clean = part.strip()
+            if clean and clean not in seen:
+                seen.add(clean)
+                images.append(clean)
+    return images
+
+
+@api_view(['GET'])
+def Admin_Showcase_Get(request):
+    """Return curated homepage showcase slots and selectable product images for a MainCategory."""
+    try:
+        main_id = request.query_params.get('maincategoryid')
+        categories = list(MainCategory.objects.all().order_by('id'))
+        selected_cat = (
+            MainCategory.objects.filter(id=main_id).first()
+            if main_id else (next((c for c in categories if (c.maincategoryname or '').lower() == 'women'), None) or (categories[0] if categories else None))
+        )
+        if not selected_cat:
+            return JsonResponse({'status': True, 'maincategoryid': None, 'items': [], 'products': []})
+
+        products = list(
+            Product.objects.filter(maincategoryid=selected_cat)
+            .select_related('subcategoryid', 'brandid')
+            .prefetch_related('productdetails_set')
+            .order_by('-id')
+        )
+        product_data = []
+        for prod in products:
+            variants = list(prod.productdetails_set.all().order_by('id'))
+            color_map = {}
+            for v in variants:
+                c = (v.color or '').strip() or 'Default'
+                if c not in color_map:
+                    color_map[c] = {
+                        'variant_id': v.id,
+                        'color': c,
+                        'images': [],
+                        'price': v.price,
+                        'offerprice': v.offerprice,
+                    }
+                for img in str(v.icon or '').split(','):
+                    clean = img.strip()
+                    if clean and clean not in color_map[c]['images']:
+                        color_map[c]['images'].append(clean)
+            product_data.append({
+                'id': prod.id,
+                'productname': prod.productname,
+                'subcategoryname': prod.subcategoryid.subcategoryname if prod.subcategoryid else '',
+                'brandname': prod.brandid.brandname if prod.brandid else '',
+                'images': _collect_product_gallery_images(prod, variants),
+                'variants': list(color_map.values()),
+            })
+
+        showcase_rows = CategoryShowcaseItem.objects.filter(
+            maincategoryid=selected_cat, is_active=True
+        ).select_related('product', 'variant').order_by('order_index', 'id')
+
+        items = [{
+            'id': row.id,
+            'product_id': row.product_id,
+            'variant_id': row.variant_id,
+            'selected_image': row.selected_image,
+            'custom_badge': row.custom_badge,
+            'custom_title': row.custom_title,
+            'order_index': row.order_index,
+        } for row in showcase_rows]
+
+        return JsonResponse({
+            'status': True,
+            'maincategoryid': selected_cat.id,
+            'maincategoryname': selected_cat.maincategoryname,
+            'items': items,
+            'products': product_data,
+        })
+    except Exception as e:
+        logger.exception('Admin_Showcase_Get error: %s', e)
+        return failure('Unable to load showcase configuration.', 500)
+
+
+@api_view(['POST'])
+@transaction.atomic
+def Admin_Showcase_Save(request):
+    """Save curated product + image slots for 'Shop for Women' / 'Shop for Men'."""
+    try:
+        main_id = request.data.get('maincategoryid')
+        main_cat = MainCategory.objects.filter(id=main_id).first()
+        if not main_cat:
+            return failure('Choose a valid main category.', 400)
+
+        raw_items = request.data.get('items', [])
+        if isinstance(raw_items, str):
+            import json
+            try:
+                raw_items = json.loads(raw_items)
+            except (ValueError, TypeError):
+                return failure('Invalid showcase items payload.', 400)
+        if not isinstance(raw_items, list):
+            return failure('Showcase items must be a list.', 400)
+        if len(raw_items) > 8:
+            return failure('You can pin at most 8 showcase items per section.', 400)
+
+        CategoryShowcaseItem.objects.filter(maincategoryid=main_cat).delete()
+
+        created = []
+        for idx, entry in enumerate(raw_items):
+            if not isinstance(entry, dict) or not entry.get('product_id'):
+                continue
+            prod = Product.objects.filter(id=entry.get('product_id'), maincategoryid=main_cat).first()
+            if not prod:
+                return failure(f'Selected product does not belong to {main_cat.maincategoryname}.', 400)
+            var_id = entry.get('variant_id')
+            variant = ProductDetails.objects.filter(id=var_id, productid=prod).first() if var_id else None
+            selected_image = str(entry.get('selected_image') or '').strip()
+            custom_badge = str(entry.get('custom_badge') or '').strip()[:70]
+            custom_title = str(entry.get('custom_title') or '').strip()[:70]
+            row = CategoryShowcaseItem.objects.create(
+                maincategoryid=main_cat,
+                product=prod,
+                variant=variant,
+                selected_image=selected_image,
+                custom_badge=custom_badge,
+                custom_title=custom_title,
+                order_index=idx,
+                is_active=True,
+            )
+            created.append(row.id)
+
+        cache.delete('user_home_bootstrap_v1')
+        return JsonResponse({
+            'status': True,
+            'message': f'Updated {main_cat.maincategoryname} homepage showcase ({len(created)} item{"s" if len(created) != 1 else ""}).',
+            'count': len(created),
+        })
+    except Exception as e:
+        logger.exception('Admin_Showcase_Save error: %s', e)
+        return failure('Failed to save showcase configuration.', 500)

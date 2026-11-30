@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F, Avg, Count, Prefetch
 from django.http import JsonResponse
@@ -23,6 +24,7 @@ def save_product(request, instance=None, image_only=False):
     if not serializer.is_valid():
         return JsonResponse({'status':False,'message':'Check the product fields.','errors':serializer.errors},status=400)
     saved = serializer.save()
+    cache.delete('user_home_bootstrap_v1')
     return JsonResponse({
         'status': True,
         'message': 'Product saved successfully.',
@@ -85,4 +87,5 @@ def DeleteProduct_Data(request):
     if ProductDetails.objects.filter(productid=product).exists():
         return failure('This product has variants. Remove unused variants first; order-linked variants must be kept.',409)
     product.delete()
+    cache.delete('user_home_bootstrap_v1')
     return JsonResponse({'status':True,'message':'Product deleted.'})

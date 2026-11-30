@@ -1,0 +1,140 @@
+from django.core.cache import cache
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from sevenshadesapp.models import (
+    AdminLogin,
+    Banner,
+    Brands,
+    CategoryShowcaseItem,
+    MainCategory,
+    MySubCategory,
+    Product,
+    ProductDetails,
+)
+
+
+class ShowcaseAndBootstrapTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.admin = AdminLogin.objects.create(
+            emailid='showcase_admin@example.test',
+            mobileno='9000000077',
+            password='AdminPassword123!',
+        )
+        token = self.client.get('/api/auth_csrf').json()['csrfToken']
+        self.client.post(
+            '/api/check_admin_login',
+            {'emailid': self.admin.emailid, 'password': 'AdminPassword123!'},
+            format='json',
+            HTTP_X_CSRFTOKEN=token,
+        )
+
+        self.women = MainCategory.objects.create(maincategoryname='Women', icon='static/women.png')
+        self.men = MainCategory.objects.create(maincategoryname='Men', icon='static/men.png')
+        self.kurti_sub = MySubCategory.objects.create(maincategoryid=self.women, subcategoryname='Kurtis', icon='static/kurti.png')
+        self.brand = Brands.objects.create(brandname='DoorDrape', icon='static/dd.png')
+        Banner.objects.create(bannerdescription='Women|Hero|Edit', icon='static/hero.png')
+
+        self.prod1 = Product.objects.create(
+            maincategoryid=self.women,
+            subcategoryid=self.kurti_sub,
+            brandid=self.brand,
+            productname='Forest Clover Co-ord',
+            description='Cotton set',
+            icon='static/p1_cover.jpg',
+        )
+        self.var1 = ProductDetails.objects.create(
+            maincategoryid=self.women,
+            subcategoryid=self.kurti_sub,
+            brandid=self.brand,
+            productid=self.prod1,
+            productsubname='Forest Clover - Green',
+            description='Cotton set',
+            qty=10,
+            price=1299,
+            color='Green',
+            size='M',
+            offerprice=999,
+            offertype='Festive',
+            icon='static/p1_first.jpg,static/p1_second_lifestyle.jpg',
+        )
+        self.prod2 = Product.objects.create(
+            maincategoryid=self.women,
+            subcategoryid=self.kurti_sub,
+            brandid=self.brand,
+            productname='Ivory Sunburst Set',
+            description='Printed set',
+            icon='static/p2_cover.jpg',
+        )
+        self.var2 = ProductDetails.objects.create(
+            maincategoryid=self.women,
+            subcategoryid=self.kurti_sub,
+            brandid=self.brand,
+            productid=self.prod2,
+            productsubname='Ivory Sunburst - Cream',
+            description='Printed set',
+            qty=8,
+            price=1199,
+            color='Cream',
+            size='L',
+            offerprice=899,
+            offertype='None',
+            icon='static/p2_first.jpg,static/p2_second.jpg',
+        )
+
+    def test_admin_can_curate_showcase_product_order_and_second_image(self):
+        res_get = self.client.get(f'/api/admin_showcase_get?maincategoryid={self.women.id}')
+        self.assertEqual(res_get.status_code, 200)
+        body = res_get.json()
+        self.assertTrue(body['status'])
+        p1_entry = next(p for p in body['products'] if p['id'] == self.prod1.id)
+        self.assertIn('static/p1_second_lifestyle.jpg', p1_entry['images'])
+
+        token = self.client.get('/api/auth_csrf').json()['csrfToken']
+        save_res = self.client.post(
+            '/api/admin_showcase_save',
+            {
+                'maincategoryid': self.women.id,
+                'items': [
+                    {
+                        'product_id': self.prod2.id,
+                        'variant_id': self.var2.id,
+                        'selected_image': 'static/p2_second.jpg',
+                        'custom_badge': 'New Arrival',
+                        'custom_title': 'Ivory Print Edit',
+                    },
+                    {
+                        'product_id': self.prod1.id,
+                        'variant_id': self.var1.id,
+                        'selected_image': 'static/p1_second_lifestyle.jpg',
+                        'custom_badge': 'Best Seller',
+                        'custom_title': '',
+                    },
+                ],
+            },
+            format='json',
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(save_res.status_code, 200)
+        self.assertEqual(CategoryShowcaseItem.objects.filter(maincategoryid=self.women).count(), 2)
+
+        # Public GET endpoint & home bootstrap both return curated order + exact selected images.
+        pub = self.client.get(f'/api/user_products_maincategory?maincategoryid={self.women.id}&limit=4')
+        self.assertEqual(pub.status_code, 200)
+        cards = pub.json()['data']
+        self.assertEqual(len(cards), 2)
+        self.assertEqual(cards[0]['id'], self.prod2.id)
+        self.assertEqual(cards[0]['icon'], 'static/p2_second.jpg')
+        self.assertEqual(cards[0]['custom_badge'], 'New Arrival')
+        self.assertEqual(cards[0]['custom_title'], 'Ivory Print Edit')
+        self.assertEqual(cards[1]['id'], self.prod1.id)
+        self.assertEqual(cards[1]['icon'], 'static/p1_second_lifestyle.jpg')
+
+        boot = self.client.get('/api/user_home_bootstrap')
+        self.assertEqual(boot.status_code, 200)
+        boot_data = boot.json()
+        self.assertTrue(boot_data['status'])
+        self.assertEqual(len(boot_data['banners']), 1)
+        self.assertEqual(boot_data['women_products'][0]['icon'], 'static/p2_second.jpg')

@@ -55,16 +55,18 @@ const getData = async url => {
 export const clearCatalogCache = () => queryClient.removeQueries({ queryKey: ['catalog'] });
 const fetchCatalog = async (url, body) => {
   const base = url.split('?')[0];
-  if (!new Set(['user_product_list', 'user_banner_list', 'user_subcategory_list', 'user_maincategory_list', 'user_products_maincategory', 'user_budget_bazaar_list', 'user_budget_bazaar_products', 'user_search_products', 'user_productsdetails_by_id']).has(base)) throw new Error('Catalog endpoint required');
+  if (!new Set(['user_home_bootstrap', 'user_product_list', 'user_banner_list', 'user_subcategory_list', 'user_maincategory_list', 'user_products_maincategory', 'user_budget_bazaar_list', 'user_budget_bazaar_products', 'user_search_products', 'user_productsdetails_by_id']).has(base)) throw new Error('Catalog endpoint required');
   let edgeUrl = url;
   if (base === 'user_productsdetails_by_id' && body?.productid && !url.includes('?')) {
     edgeUrl = `${url}?productid=${encodeURIComponent(body.productid)}`;
+  } else if (base === 'user_products_maincategory' && body?.maincategoryid && !url.includes('?')) {
+    edgeUrl = `${url}?maincategoryid=${encodeURIComponent(body.maincategoryid)}${body.limit ? `&limit=${encodeURIComponent(body.limit)}` : ''}`;
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let result;
-    if ((body === undefined || (base === 'user_productsdetails_by_id' && body?.productid)) &&
+    if ((body === undefined || (base === 'user_productsdetails_by_id' && body?.productid) || (base === 'user_products_maincategory' && body?.maincategoryid)) &&
         ['doordrape.com', 'www.doordrape.com', 'try-and-buy-model.vercel.app'].includes(window.location.hostname) &&
-        ['user_banner_list', 'user_maincategory_list', 'user_subcategory_list', 'user_product_list', 'user_productsdetails_by_id'].includes(base)) {
+        ['user_home_bootstrap', 'user_banner_list', 'user_maincategory_list', 'user_subcategory_list', 'user_product_list', 'user_productsdetails_by_id', 'user_products_maincategory', 'user_budget_bazaar_list'].includes(base)) {
       try {
         result = (await axios.get(`/api/catalog-read?resource=${encodeURIComponent(edgeUrl)}`, { timeout: 22000, withCredentials: false })).data;
       } catch (_) { /* Direct origin remains available if the edge route is unavailable. */ }

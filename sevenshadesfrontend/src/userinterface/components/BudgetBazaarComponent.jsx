@@ -40,11 +40,15 @@ const DIVERSE_FALLBACK_POOL = [
     'static/Boots.png',
 ];
 
-export default function BudgetBazaarComponent({ subcategories = [], products = [], onItemClick }) {
+export default function BudgetBazaarComponent({ subcategories = [], products = [], initialDeals = null, onItemClick }) {
     const navigate = useNavigate();
-    const [adminDeals, setAdminDeals] = useState([]);
+    const [adminDeals, setAdminDeals] = useState(() => Array.isArray(initialDeals) ? initialDeals : []);
 
     useEffect(() => {
+        if (Array.isArray(initialDeals)) {
+            setAdminDeals(initialDeals);
+            return undefined;
+        }
         let isMounted = true;
         const fetchDeals = async () => {
             const res = await getData('user_budget_bazaar_list');
@@ -54,7 +58,7 @@ export default function BudgetBazaarComponent({ subcategories = [], products = [
         };
         fetchDeals();
         return () => { isMounted = false; };
-    }, []);
+    }, [initialDeals]);
 
     // Fallback static items if backend hasn't returned deals yet
     const fallbackItems = [

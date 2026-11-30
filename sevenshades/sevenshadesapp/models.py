@@ -582,3 +582,23 @@ class ShopkeeperIntakeItem(models.Model):
         return f"{self.unique_code} ({self.status}) - {self.product_name}"
 
 
+class CategoryShowcaseItem(models.Model):
+    """Admin-curated showcase card slot for 'Shop for Women' / 'Shop for Men'."""
+    maincategoryid = models.ForeignKey(MainCategory, on_delete=models.CASCADE, related_name='showcase_items')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='showcase_entries')
+    variant = models.ForeignKey(ProductDetails, on_delete=models.SET_NULL, null=True, blank=True)
+    selected_image = models.TextField(blank=True, default='')
+    custom_badge = models.CharField(max_length=70, blank=True, default='')
+    custom_title = models.CharField(max_length=70, blank=True, default='')
+    order_index = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['order_index', 'id']
+
+    def __str__(self):
+        return f"{self.maincategoryid_id} -> {self.product_id} (#{self.order_index})"
+
+
+

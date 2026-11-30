@@ -38,28 +38,32 @@ export default function Home(props) {
     const [womenProducts, setWomenProducts] = useState([]);
     const [menCategory, setMenCategory] = useState(null);
     const [womenCategory, setWomenCategory] = useState(null);
+    const [budgetDeals, setBudgetDeals] = useState(null);
+
+    const applyBanners = useCallback((rows = []) => {
+        const allImages = [];
+        rows.forEach(banner => {
+            if (banner.icon) {
+                banner.icon.split(',').filter(img => img.trim()).forEach(iconImg => {
+                    allImages.push({
+                        id: banner.id,
+                        bannerdescription: banner.bannerdescription || '',
+                        image: iconImg.trim(),
+                    });
+                });
+            }
+        });
+        setListBanner(allImages);
+    }, []);
 
     const fetchAllBanners = useCallback(async () => {
         const result = await catalogData('user_banner_list');
         if (result && result.status && Array.isArray(result.data)) {
-            let allImages = [];
-            result.data.forEach(banner => {
-                if (banner.icon) {
-                    const splitIcons = banner.icon.split(',').filter(img => img.trim());
-                    splitIcons.forEach(iconImg => {
-                        allImages.push({
-                            id: banner.id,
-                            bannerdescription: banner.bannerdescription || '',
-                            image: iconImg.trim()
-                        });
-                    });
-                }
-            });
-            setListBanner(allImages);
+            applyBanners(result.data);
         } else {
             setListBanner([]); setLoadError(true);
         }
-    }, []);
+    }, [applyBanners]);
 
     const fetchAllSubCategoryList = useCallback(async () => {
         const result = await catalogData('user_subcategory_list');
@@ -79,7 +83,7 @@ export default function Home(props) {
 
         await Promise.all([[menCat, setMenProducts], [womenCat, setWomenProducts]].map(async ([category, update]) => {
             if (!category?.id) { update([]); return; }
-            const result = await catalogData('user_products_maincategory', { maincategoryid: category.id, limit: 6 });
+            const result = await catalogData('user_products_maincategory', { maincategoryid: category.id, limit: 4 });
             if (!result?.status) setLoadError(true);
             update(uniqueProducts(result?.data || []));
         }));
@@ -96,6 +100,23 @@ export default function Home(props) {
             setLoadError(true);
         }
     }, [fetchCategoryProducts]);
+
+    const loadHomeData = useCallback(async () => {
+        const boot = await catalogData('user_home_bootstrap');
+        if (boot && boot.status && Array.isArray(boot.maincategories)) {
+            applyBanners(boot.banners || []);
+            setSubCategoryList(boot.subcategories || []);
+            const categories = boot.maincategories || [];
+            setMainCategoryList(categories);
+            setMenCategory(categories.find(c => (c.maincategoryname || '').toLowerCase() === 'men') || null);
+            setWomenCategory(categories.find(c => (c.maincategoryname || '').toLowerCase() === 'women') || null);
+            setMenProducts(uniqueProducts(boot.men_products || []));
+            setWomenProducts(uniqueProducts(boot.women_products || []));
+            if (Array.isArray(boot.budget_deals)) setBudgetDeals(boot.budget_deals);
+            return;
+        }
+        await Promise.all([fetchAllBanners(), fetchAllSubCategoryList(), fetchAllMainCategoryList()]);
+    }, [applyBanners, fetchAllBanners, fetchAllMainCategoryList, fetchAllSubCategoryList]);
 
     const handleSubCategoryClick = (item) => {
         navigate('/productpage', { state: { products: item, pageView: 'SubCategoryComponent' } });
@@ -155,16 +176,21 @@ export default function Home(props) {
 
     useEffect(() => {
         setLoading(true); setLoadError(false);
-        Promise.all([fetchAllBanners(), fetchAllSubCategoryList(), fetchAllMainCategoryList()]).finally(() => setLoading(false));
-    }, [fetchAllBanners, fetchAllSubCategoryList, fetchAllMainCategoryList, reload]);
+        loadHomeData().finally(() => setLoading(false));
+    }, [loadHomeData, reload]);
 
     return (
         <div style={{ position: 'relative', width: '100%', backgroundColor: '#f8fafc', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-            <CurtainIntro ready={!loading} />
+            <CurtainIntro ready={!loading} minDuration={650} maxDuration={3000} />
             <Header />
-            {loading && <CatalogSkeleton hero />}
-            {!loading && loadError && <div role="alert" style={{ padding: 24 }}>Some collections could not load. <button onClick={() => setReload(value => value + 1)}>Retry collections</button></div>}
-            {!loading && !loadError && !listMainCategory.length && <p style={{ padding: 24 }}>New collections are coming soon.</p>}
+            {loading ? (
+                <main style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', flexGrow: 1 }}>
+                    <CatalogSkeleton hero />
+                </main>
+            ) : (
+            <>
+            {loadError && <div role="alert" style={{ padding: 24 }}>Some collections could not load. <button onClick={() => setReload(value => value + 1)}>Retry collections</button></div>}
+            {!loadError && !listMainCategory.length && <p style={{ padding: 24 }}>New collections are coming soon.</p>}
 
             <main style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', flexGrow: 1 }}>
                 <h1 className="sr-only">Doordrape: Doorstep Try &amp; Buy Fashion — Try Clothes at Home Before You Buy</h1>
@@ -243,6 +269,7 @@ export default function Home(props) {
                     <BudgetBazaarComponent
                         subcategories={listSubCategory}
                         products={[...menProducts, ...womenProducts]}
+                        initialDeals={budgetDeals}
                         onItemClick={handleBudgetDealClick}
                     />
                 </section>
@@ -279,6 +306,8 @@ export default function Home(props) {
                 {/* FAQ Section matching JSON-LD Schema */}
                 <HomeFaqSection />
             </main>
+            </>
+            )}
 
             <Footer />
         </div>
