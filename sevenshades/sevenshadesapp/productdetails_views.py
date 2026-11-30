@@ -1,6 +1,6 @@
 from django.core.cache import cache
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.http import JsonResponse
 from rest_framework.decorators import api_view
@@ -53,6 +53,9 @@ def ProductDetails_Submit(request):
         pid = data.get('productid')
         if pid:
             cache.delete(f"product_details_{pid}")
+    except IntegrityError:
+        cleanup(names)
+        return JsonResponse({'status':False,'message':'This product, colour, and size already exists.'},status=409)
     except Exception:
         cleanup(names)
         raise
@@ -121,15 +124,28 @@ def ProductDetails_BatchSubmit(request):
     if errors:
         return JsonResponse({'status': False, 'message': 'Check the size rows.', 'errors': errors}, status=400)
 
+    pid = shared.get('productid')
+    color_val = str(shared.get('color') or '').strip()
+    if pid and color_val:
+        existing_sizes = {
+            str(s).strip().casefold()
+            for s in ProductDetails.objects.filter(productid_id=pid, color__iexact=color_val).values_list('size', flat=True)
+        }
+        dup = next((entry.get('size', '').strip() for entry in raw_variants if str(entry.get('size') or '').strip().casefold() in existing_sizes), None)
+        if dup:
+            return JsonResponse({'status': False, 'message': f'Size "{dup}" in colour "{color_val}" already exists for this product.'}, status=409)
+
     names = Upload_Files(request.FILES)
     try:
         created = 0
         for serializer in prepared:
             serializer.save(icon=names)
             created += 1
-        pid = shared.get('productid')
         if pid:
             cache.delete(f"product_details_{pid}")
+    except IntegrityError:
+        cleanup(names)
+        return JsonResponse({'status': False, 'message': 'One or more selected sizes already exist for this product and colour.'}, status=409)
     except Exception:
         cleanup(names)
         raise

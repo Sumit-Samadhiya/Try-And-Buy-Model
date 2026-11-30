@@ -27,7 +27,9 @@ const apiError = error => {
   ) {
     safeMessage = error.response?.status === 500
       ? 'An unexpected server error occurred. Please try again later.'
-      : (responseData.message && typeof responseData.message === 'string' ? responseData.message : 'Unable to connect. Please try again.');
+      : error.code === 'ECONNABORTED'
+        ? 'The server is taking longer than expected. Please click Refresh to check if your changes were already saved before retrying.'
+        : (responseData.message && typeof responseData.message === 'string' ? responseData.message : 'Unable to connect. Please try again.');
   }
   return {
     status: false,
@@ -126,7 +128,7 @@ const postData = async (url, body) => {
   try {
     const headers = tokenHeaders(url);
     if (!headers.Authorization) headers['X-CSRFToken'] = await prepareSession();
-    const timeout = url.startsWith('intake_photoshoot') ? 150000 : 20000;
+    const timeout = url.startsWith('intake_photoshoot') ? 150000 : (body instanceof FormData ? 90000 : 20000);
     const result = (await api.post(url, body, { headers, timeout })).data;
     if (result.status && (loginEndpoints.has(url.replace(/\/$/, '')) || ['otp_login', 'signup_submit', 'auth/verify-otp', 'auth_logout'].includes(url.replace(/\/$/, '')))) clearCsrfToken();
     if (result.status && loginEndpoints.has(url.replace(/\/$/, ''))) localStorage.removeItem('sevenshades_token');

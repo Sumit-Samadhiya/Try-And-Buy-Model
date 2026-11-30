@@ -325,10 +325,10 @@ def optimize_uploaded_image(upload, max_dimension: int = 1920, quality: int = 78
             
             out = BytesIO()
             if fmt == 'WEBP':
-                img.save(out, format='WEBP', quality=quality, method=6)
+                img.save(out, format='WEBP', quality=quality, method=4)
             elif fmt == 'PNG':
-                # Preserve the format: callers retain the original filename extension.
-                img.save(out, format='PNG', optimize=True)
+                # Use balanced compression (level 6) to avoid multi-second CPU stalls on 0.1-vCPU hosts.
+                img.save(out, format='PNG', compress_level=6)
             else:
                 if img.mode not in ('RGB', 'L'):
                     img = img.convert('RGB')

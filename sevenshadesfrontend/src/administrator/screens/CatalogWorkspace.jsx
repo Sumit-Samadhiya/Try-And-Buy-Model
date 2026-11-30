@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, ButtonGroup, Chip, Dialog, DialogContent, DialogTitle, Divider, FormControlLabel, Grid, IconButton, LinearProgress, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
+import Swal from 'sweetalert2';
 import { getData, postData } from '../../services/FetchDjangoApiServices';
 import { validateFields } from '../../services/validation';
 import imageUrl from '../../services/imageUrl';
@@ -689,10 +690,19 @@ export default function CatalogWorkspace({variant = false, list = false}) {
   const safePage = Math.min(page, Math.max(0, Math.ceil(filtered.length / size) - 1));
 
   const saved = message => {
-    setSuccess(message || 'Saved successfully.');
+    const finalMsg = message || 'Saved successfully.';
+    setSuccess(finalMsg);
     setSelected(null);
     setCreatingVariantFor(null);
     setCreatingNew(null);
+    Swal.fire({
+      title: 'Saved!',
+      text: finalMsg,
+      icon: 'success',
+      confirmButtonText: 'OK',
+      confirmButtonColor: '#064e3b',
+      timer: 3000,
+    });
     load();
   };
 
