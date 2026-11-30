@@ -137,7 +137,17 @@ class ShowcaseAndBootstrapTests(TestCase):
         boot_data = boot.json()
         self.assertTrue(boot_data['status'])
         self.assertEqual(len(boot_data['banners']), 1)
+        # Homepage shows ONLY the 2 admin-curated showcase items (no extra auto-filled products)
+        self.assertEqual(len(boot_data['women_products']), 2)
         self.assertEqual(boot_data['women_products'][0]['icon'], 'static/p2_second.jpg')
+
+    def test_homepage_shows_no_auto_filled_products_when_showcase_is_empty(self):
+        boot = self.client.get('/api/user_home_bootstrap')
+        self.assertEqual(boot.status_code, 200)
+        self.assertEqual(boot.json()['women_products'], [])
+        curated_res = self.client.get(f'/api/user_products_maincategory?maincategoryid={self.women.id}&limit=8&curated_only=1')
+        self.assertEqual(curated_res.status_code, 200)
+        self.assertEqual(curated_res.json()['data'], [])
 
     def test_multiple_color_variants_of_same_product_appear_as_separate_cards(self):
         ProductDetails.objects.create(
@@ -159,8 +169,3 @@ class ShowcaseAndBootstrapTests(TestCase):
         self.assertEqual(res.status_code, 200)
         prod1_cards = [c for c in res.json()['data'] if c['id'] == self.prod1.id]
         self.assertEqual({c['color'] for c in prod1_cards}, {'Green', 'Pink'})
-
-        boot = self.client.get('/api/user_home_bootstrap')
-        self.assertEqual(boot.status_code, 200)
-        boot_prod1 = [c for c in boot.json()['women_products'] if c['id'] == self.prod1.id]
-        self.assertEqual({c['color'] for c in boot_prod1}, {'Green', 'Pink'})

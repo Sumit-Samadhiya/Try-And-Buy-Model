@@ -143,7 +143,7 @@ export default function ShowcaseManager({ categories = [] }) {
               Homepage Showcase — Shop for {activeCategoryName}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Manually choose which products, exact display image (even Image #2 or #3 instead of Image #1), and order appear on the homepage.
+              Manually choose which products, exact display image, and order appear on the homepage. Only products added here are shown in Shop for Men &amp; Women.
             </Typography>
           </Box>
           <Stack direction="row" gap={1} flexWrap="wrap">
@@ -198,7 +198,7 @@ export default function ShowcaseManager({ categories = [] }) {
                     disabled={saving || products.length === 0}
                     onChange={e => handleProductChange(index, e.target.value)}
                   >
-                    <MenuItem value="">— Auto-fill / Empty —</MenuItem>
+                    <MenuItem value="">— Empty slot —</MenuItem>
                     {products.map(p => (
                       <MenuItem key={p.id} value={String(p.id)}>
                         {p.productname} {p.subcategoryname ? `(${p.subcategoryname})` : ''}

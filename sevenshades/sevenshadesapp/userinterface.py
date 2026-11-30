@@ -231,9 +231,10 @@ def serialize_flipkart_color_listings(products_qs):
 
      return listings
 
-def get_maincategory_showcase_listings(maincategoryid, limit=8):
-     """Return curated showcase listings first (with admin-selected image/title/badge),
-     filling any remaining slots up to `limit` with separate colour-variant cards (Flipkart style).
+def get_maincategory_showcase_listings(maincategoryid, limit=8, curated_only=False):
+     """Return curated showcase listings first (with admin-selected image/title/badge).
+     When `curated_only` is True (used by the homepage), only admin-pinned items are returned.
+     Otherwise fills up to `limit` with separate colour-variant cards (Flipkart style).
      """
      curated_rows = list(
           CategoryShowcaseItem.objects.filter(maincategoryid=maincategoryid, is_active=True)
@@ -271,6 +272,9 @@ def get_maincategory_showcase_listings(maincategoryid, limit=8):
                if limit and len(listings) >= limit:
                     return listings[:limit]
 
+     if curated_only:
+          return listings[:limit] if limit else listings
+
      remaining = (limit - len(listings)) if limit else None
      if remaining is None or remaining > 0:
           extra_qs = Product.objects.filter(maincategoryid=maincategoryid).order_by('-pk')
@@ -291,6 +295,8 @@ def User_Products_Maincategory(request):
           if request.method in ('GET', 'POST'):
                maincategoryid = request.query_params.get('maincategoryid') if request.method == 'GET' else request.data.get('maincategoryid')
                limit = request.query_params.get('limit') if request.method == 'GET' else request.data.get('limit')
+               raw_curated = request.query_params.get('curated_only') if request.method == 'GET' else request.data.get('curated_only')
+               curated_only = str(raw_curated or '').strip().lower() in ('1', 'true', 'yes')
                if not maincategoryid:
                     return JsonResponse({"data": [], "status": False}, safe=False)
                try:
@@ -299,7 +305,7 @@ def User_Products_Maincategory(request):
                          limit_num = 6
                except (ValueError, TypeError):
                     limit_num = 6
-               data = get_maincategory_showcase_listings(maincategoryid, limit=limit_num)
+               data = get_maincategory_showcase_listings(maincategoryid, limit=limit_num, curated_only=curated_only)
                return JsonResponse({"data": data, "status": True})
           else:
                return JsonResponse({"data":[],"status":False},safe=False)
@@ -487,8 +493,8 @@ def User_Home_Bootstrap(request):
         men_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'men'), None)
         women_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'women'), None)
 
-        men_products = get_maincategory_showcase_listings(men_cat['id'], limit=8) if men_cat else []
-        women_products = get_maincategory_showcase_listings(women_cat['id'], limit=8) if women_cat else []
+        men_products = get_maincategory_showcase_listings(men_cat['id'], limit=8, curated_only=True) if men_cat else []
+        women_products = get_maincategory_showcase_listings(women_cat['id'], limit=8, curated_only=True) if women_cat else []
         budget_deals = _get_budget_bazaar_list_data()
 
         payload = {

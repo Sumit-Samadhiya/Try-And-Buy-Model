@@ -329,7 +329,7 @@ ENDPOINT_SCHEMAS = {
     },
     'user_products_maincategory': {
         'required': ['maincategoryid'],
-        'allowed': {'maincategoryid', 'limit'}
+        'allowed': {'maincategoryid', 'limit', 'curated_only'}
     },
     'user_productsdetails_by_id': {
         'required': ['productid'],
