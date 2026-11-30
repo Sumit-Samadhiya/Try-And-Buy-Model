@@ -16,11 +16,12 @@ import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 
 const uniqueProducts = (items = []) => {
-    const byProduct = new Map();
+    const byListing = new Map();
     items.forEach((item) => {
-        if (item?.id && !byProduct.has(item.id)) byProduct.set(item.id, item);
+        const key = item?.listing_id || (item?.id ? `${item.id}_${item.color || 'default'}` : '');
+        if (key && !byListing.has(key)) byListing.set(key, item);
     });
-    return Array.from(byProduct.values());
+    return Array.from(byListing.values());
 };
 
 export default function Home(props) {
@@ -83,7 +84,7 @@ export default function Home(props) {
 
         await Promise.all([[menCat, setMenProducts], [womenCat, setWomenProducts]].map(async ([category, update]) => {
             if (!category?.id) { update([]); return; }
-            const result = await catalogData('user_products_maincategory', { maincategoryid: category.id, limit: 4 });
+            const result = await catalogData('user_products_maincategory', { maincategoryid: category.id, limit: 8 });
             if (!result?.status) setLoadError(true);
             update(uniqueProducts(result?.data || []));
         }));
@@ -285,7 +286,7 @@ export default function Home(props) {
                             items={menProducts}
                             onViewAll={() => menCategory && navigate('/productpage', { state: { products: menCategory, pageView: 'MainCategoryComponent' } })}
                             onItemClick={handleProductClick}
-                            maxItems={4}
+                            maxItems={8}
                         />
                     </section>
                 )}
@@ -298,7 +299,7 @@ export default function Home(props) {
                             items={womenProducts}
                             onViewAll={() => womenCategory && navigate('/productpage', { state: { products: womenCategory, pageView: 'MainCategoryComponent' } })}
                             onItemClick={handleProductClick}
-                            maxItems={4}
+                            maxItems={8}
                         />
                     </section>
                 )}

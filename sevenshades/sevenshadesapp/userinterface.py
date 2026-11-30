@@ -231,9 +231,9 @@ def serialize_flipkart_color_listings(products_qs):
 
      return listings
 
-def get_maincategory_showcase_listings(maincategoryid, limit=6):
+def get_maincategory_showcase_listings(maincategoryid, limit=8):
      """Return curated showcase listings first (with admin-selected image/title/badge),
-     filling any remaining slots up to `limit` with newest products in that category.
+     filling any remaining slots up to `limit` with separate colour-variant cards (Flipkart style).
      """
      curated_rows = list(
           CategoryShowcaseItem.objects.filter(maincategoryid=maincategoryid, is_active=True)
@@ -241,7 +241,7 @@ def get_maincategory_showcase_listings(maincategoryid, limit=6):
           .order_by('order_index', 'id')
      )
      listings = []
-     used_product_ids = set()
+     used_listing_keys = set()
 
      if curated_rows:
           curated_prod_ids = [r.product_id for r in curated_rows]
@@ -267,21 +267,18 @@ def get_maincategory_showcase_listings(maincategoryid, limit=6):
                if row.custom_title:
                     card['custom_title'] = row.custom_title
                listings.append(card)
-               used_product_ids.add(row.product_id)
+               used_listing_keys.add((row.product_id, (card.get('color') or '').strip().lower()))
                if limit and len(listings) >= limit:
                     return listings[:limit]
 
      remaining = (limit - len(listings)) if limit else None
      if remaining is None or remaining > 0:
-          extra_qs = Product.objects.filter(maincategoryid=maincategoryid).exclude(pk__in=used_product_ids).order_by('-pk')
-          if remaining is not None:
-               extra_qs = extra_qs[:remaining]
-          # One card per product so a single product with multiple colors doesn't fill all 4 slots.
-          seen_extra_pids = set()
+          extra_qs = Product.objects.filter(maincategoryid=maincategoryid).order_by('-pk')
           for entry in serialize_flipkart_color_listings(extra_qs):
-               if entry['id'] in seen_extra_pids:
+               key = (entry['id'], (entry.get('color') or '').strip().lower())
+               if key in used_listing_keys:
                     continue
-               seen_extra_pids.add(entry['id'])
+               used_listing_keys.add(key)
                listings.append(entry)
                if limit and len(listings) >= limit:
                     break
@@ -490,8 +487,8 @@ def User_Home_Bootstrap(request):
         men_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'men'), None)
         women_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'women'), None)
 
-        men_products = get_maincategory_showcase_listings(men_cat['id'], limit=4) if men_cat else []
-        women_products = get_maincategory_showcase_listings(women_cat['id'], limit=4) if women_cat else []
+        men_products = get_maincategory_showcase_listings(men_cat['id'], limit=8) if men_cat else []
+        women_products = get_maincategory_showcase_listings(women_cat['id'], limit=8) if women_cat else []
         budget_deals = _get_budget_bazaar_list_data()
 
         payload = {

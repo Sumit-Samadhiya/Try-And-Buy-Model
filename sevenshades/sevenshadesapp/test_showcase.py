@@ -138,3 +138,29 @@ class ShowcaseAndBootstrapTests(TestCase):
         self.assertTrue(boot_data['status'])
         self.assertEqual(len(boot_data['banners']), 1)
         self.assertEqual(boot_data['women_products'][0]['icon'], 'static/p2_second.jpg')
+
+    def test_multiple_color_variants_of_same_product_appear_as_separate_cards(self):
+        ProductDetails.objects.create(
+            maincategoryid=self.women,
+            subcategoryid=self.kurti_sub,
+            brandid=self.brand,
+            productid=self.prod1,
+            productsubname='Forest Clover - Pink',
+            description='Cotton set',
+            qty=7,
+            price=1299,
+            color='Pink',
+            size='M',
+            offerprice=999,
+            offertype='Festive',
+            icon='static/p1_pink.jpg',
+        )
+        res = self.client.get(f'/api/user_products_maincategory?maincategoryid={self.women.id}&limit=8')
+        self.assertEqual(res.status_code, 200)
+        prod1_cards = [c for c in res.json()['data'] if c['id'] == self.prod1.id]
+        self.assertEqual({c['color'] for c in prod1_cards}, {'Green', 'Pink'})
+
+        boot = self.client.get('/api/user_home_bootstrap')
+        self.assertEqual(boot.status_code, 200)
+        boot_prod1 = [c for c in boot.json()['women_products'] if c['id'] == self.prod1.id]
+        self.assertEqual({c['color'] for c in boot_prod1}, {'Green', 'Pink'})

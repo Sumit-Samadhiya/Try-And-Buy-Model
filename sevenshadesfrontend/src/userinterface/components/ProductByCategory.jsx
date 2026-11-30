@@ -85,7 +85,7 @@ export default function ProductByCategory(props) {
                         </div>
 
                         <h3 className="pbc-card-title" title={item.display_title || item.productname}>
-                            <Link to={`/productdetailspage?productid=${encodeURIComponent(item.id)}`} onClick={event => event.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{item.display_title || item.productname}</Link>
+                            <Link to={`/productdetailspage?productid=${encodeURIComponent(item.id)}${item.color ? `&color=${encodeURIComponent(item.color)}` : ''}`} onClick={event => event.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{item.display_title || item.productname}</Link>
                         </h3>
 
                         {item.description && (
