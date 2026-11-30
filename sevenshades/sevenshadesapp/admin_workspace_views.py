@@ -968,14 +968,12 @@ def Admin_Explore_Upload_Image(request):
         upload = request.FILES.get('icon') or request.FILES.get('image')
         if not upload:
             return failure('Please select an image file to upload.', 400)
-        from django.core.files.base import ContentFile
-        from .upload_security import validate_uploaded_image, sanitize_filename, optimize_uploaded_image
+        from .upload_security import validate_uploaded_image, prepare_stored_image
         errors = validate_uploaded_image(upload)
         if errors:
             return failure(errors[0], 400)
-        safe_name = sanitize_filename(upload.name, fallback_ext='.webp')
-        opt_bytes = optimize_uploaded_image(upload, max_dimension=1200, quality=82)
-        saved_path = default_storage.save('static/' + safe_name, ContentFile(opt_bytes))
+        stored = prepare_stored_image(upload, fallback_ext='.webp', max_dimension=1600, quality=88)
+        saved_path = default_storage.save('static/' + stored.name, stored)
         return JsonResponse({'status': True, 'path': saved_path})
     except Exception as e:
         logger.exception('Admin_Explore_Upload_Image error: %s', e)

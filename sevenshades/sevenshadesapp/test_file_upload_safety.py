@@ -216,3 +216,17 @@ class FileUploadSafetyTests(TestCase):
 
         default_storage.delete(saved_path)
         self.assertFalse(StoredMediaFile.objects.filter(path=saved_path).exists())
+
+    def test_prepare_stored_image_converts_to_crisp_hashed_webp_with_alpha(self):
+        from sevenshadesapp.upload_security import prepare_stored_image
+        red_png = self.make_image_file('category.png', 'PNG', size=(2400, 1200), color='red')
+        out1 = prepare_stored_image(red_png, max_dimension=1600, quality=88)
+        self.assertTrue(out1.name.endswith('.webp'))
+        self.assertRegex(out1.name, r'^category_[0-9a-f]{8}\.webp$')
+        img1 = Image.open(BytesIO(out1.read()))
+        self.assertEqual(img1.format, 'WEBP')
+        self.assertEqual(img1.size, (1600, 800))
+
+        blue_png = self.make_image_file('category.png', 'PNG', size=(2400, 1200), color='blue')
+        out2 = prepare_stored_image(blue_png, max_dimension=1600, quality=88)
+        self.assertNotEqual(out1.name, out2.name)

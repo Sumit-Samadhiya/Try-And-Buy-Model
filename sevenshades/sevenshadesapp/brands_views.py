@@ -14,7 +14,12 @@ logger = logging.getLogger(__name__)
 def Brands_Submit(request):
     try:
         if request.method=='POST':
-            brands_serializer=BrandsSerializer(data=request.data)
+            from .upload_security import prepare_stored_image
+            payload = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+            icon_file = request.FILES.get('icon')
+            if icon_file and hasattr(icon_file, 'read'):
+                payload['icon'] = prepare_stored_image(icon_file, fallback_ext='.webp', max_dimension=800, quality=88)
+            brands_serializer=BrandsSerializer(data=payload)
         if(brands_serializer.is_valid()):
                 brands_serializer.save()
                 return JsonResponse({"message":'Brands Submitted Successfully',"status":True},safe=False)
@@ -41,11 +46,13 @@ def Brands_List(request):
 def EditBrands_Icon(request):
     try:
         if request.method=='POST':
-                from .upload_security import sanitize_filename
+                from .upload_security import sanitize_filename, prepare_stored_image
                 brands_data=Brands.objects.get(pk=request.data['id'])
                 icon_file = request.FILES.get('icon') or request.data.get('icon')
-                if hasattr(icon_file, 'name'):
-                    icon_file.name = sanitize_filename(icon_file.name, fallback_ext='.png')
+                if hasattr(icon_file, 'read') and hasattr(icon_file, 'name'):
+                    icon_file = prepare_stored_image(icon_file, fallback_ext='.webp', max_dimension=800, quality=88)
+                elif hasattr(icon_file, 'name'):
+                    icon_file.name = sanitize_filename(icon_file.name, fallback_ext='.webp')
                 brands_data.icon=icon_file
                 brands_data.save()
                 return JsonResponse({"message":'Brand Icon Updated',"status":True},safe=False)

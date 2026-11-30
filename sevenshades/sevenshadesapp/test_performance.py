@@ -34,6 +34,22 @@ class ImagePerformanceTests(SimpleTestCase):
             self.assertEqual(Image.open(BytesIO(response.content)).size, (250, 500))
             self.assertEqual(response['Cache-Control'], 'public, max-age=86400, stale-while-revalidate=604800')
 
+    def test_dynamic_width_webp_resizing_and_etag_304(self):
+        with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            source = Path(directory) / 'lookbook.png'
+            Image.new('RGBA', (1600, 2000), (20, 80, 120, 255)).save(source)
+            request = RequestFactory().get('/media/lookbook.png?w=640&format=webp')
+            response = secure_media_serve(request, 'lookbook.png')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response['Content-Type'], 'image/webp')
+            self.assertEqual(Image.open(BytesIO(response.content)).size, (640, 800))
+            self.assertIn('s-maxage=604800', response['CDN-Cache-Control'])
+            etag = response['ETag']
+
+            cached_req = RequestFactory().get('/media/lookbook.png?w=640&format=webp', HTTP_IF_NONE_MATCH=etag)
+            cached_res = secure_media_serve(cached_req, 'lookbook.png')
+            self.assertEqual(cached_res.status_code, 304)
+
 
 class CatalogLimitTests(TestCase):
     def test_filtered_brands_use_one_query_and_return_unique_matching_brands(self):

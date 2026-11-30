@@ -13,14 +13,12 @@ from .upload_security import sanitize_filename
 FIELDS=('maincategoryid','subcategoryid','brandid','productid','productsubname','description','qty','price','color','size','offerprice','offertype','sku')
 
 def Upload_Files(files):
-    from .upload_security import sanitize_filename, optimize_uploaded_image
-    from django.core.files.base import ContentFile
+    from .upload_security import prepare_stored_image
     saved=[]
     try:
         for upload in files.getlist('icon'):
-            safe_name = sanitize_filename(upload.name, fallback_ext='.jpg')
-            opt_data = optimize_uploaded_image(upload, max_dimension=1200, quality=78)
-            saved.append(default_storage.save('static/' + safe_name, ContentFile(opt_data)))
+            stored = prepare_stored_image(upload, fallback_ext='.webp', max_dimension=1600, quality=88)
+            saved.append(default_storage.save('static/' + stored.name, stored))
     except Exception:
         for name in saved: default_storage.delete(name)
         raise

@@ -1,4 +1,5 @@
 import logging
+from django.core.cache import cache
 from django.shortcuts import render
 from django.http.response import JsonResponse
 from rest_framework.parsers import JSONParser
@@ -16,9 +17,15 @@ logger = logging.getLogger(__name__)
 def MySubCategory_Submit(request):
     try:
         if request.method=='POST':
-            mysubcategory_serializer=MySubCategorySerializer(data=request.data)
+            from .upload_security import prepare_stored_image
+            payload = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+            icon_file = request.FILES.get('icon')
+            if icon_file and hasattr(icon_file, 'read'):
+                payload['icon'] = prepare_stored_image(icon_file, fallback_ext='.webp', max_dimension=1200, quality=88)
+            mysubcategory_serializer=MySubCategorySerializer(data=payload)
         if(mysubcategory_serializer.is_valid()):
                 mysubcategory_serializer.save()
+                cache.delete('user_home_bootstrap_v1')
                 return JsonResponse({"message":'SubCategory Submitted Successfully',"status":True},safe=False)
         else:
              return JsonResponse({"message":'Fail to submit ',"status":False},safe=False)
@@ -48,13 +55,16 @@ def MySubCategory_List(request):
 def EditMySubCategory_Icon(request):
     try:
         if request.method=='POST':
-                from .upload_security import sanitize_filename
+                from .upload_security import sanitize_filename, prepare_stored_image
                 mysubcategory_data=MySubCategory.objects.get(pk=request.data['id'])
                 icon_file = request.FILES.get('icon') or request.data.get('icon')
-                if hasattr(icon_file, 'name'):
-                    icon_file.name = sanitize_filename(icon_file.name, fallback_ext='.png')
+                if hasattr(icon_file, 'read') and hasattr(icon_file, 'name'):
+                    icon_file = prepare_stored_image(icon_file, fallback_ext='.webp', max_dimension=1200, quality=88)
+                elif hasattr(icon_file, 'name'):
+                    icon_file.name = sanitize_filename(icon_file.name, fallback_ext='.webp')
                 mysubcategory_data.icon=icon_file
                 mysubcategory_data.save()
+                cache.delete('user_home_bootstrap_v1')
                 return JsonResponse({"message":'SubCategory Icon Updated',"status":True},safe=False)
         else:
              return JsonResponse({"message":'Fail to update Icon ',"status":False},safe=False)

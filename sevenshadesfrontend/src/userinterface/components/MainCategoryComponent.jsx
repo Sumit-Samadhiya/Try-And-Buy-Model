@@ -1,5 +1,5 @@
 import { prefetchCategory } from '../../services/FetchDjangoApiServices';
-import imageUrl from '../../services/imageUrl';
+import { responsiveImage } from '../../services/imageUrl';
 import { useTheme } from '@mui/material/styles';
 import UseMediaQuery from '@mui/material/useMediaQuery';
 import { useNavigate } from 'react-router-dom';
@@ -53,7 +53,9 @@ export default function MainCategoryComponent(props) {
                 >
                     <div style={{ width: '100%', aspectRatio: sm_matches ? '1 / 1.15' : '4 / 5', overflow: 'hidden', backgroundColor: '#f1f5f9' }}>
                         <img
-                            src={imageUrl(item.icon)}
+                            width={480}
+                            height={600}
+                            {...responsiveImage(item.icon, '(max-width: 600px) 50vw, 40vw')}
                             alt={`${item.maincategoryname || 'Fashion'} collection - Doorstep Try & Buy`}
                             loading="lazy"
                             decoding="async"

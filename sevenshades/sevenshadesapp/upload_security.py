@@ -301,12 +301,12 @@ def validate_uploaded_image(upload) -> list[str]:
     return []
 
 
-def optimize_uploaded_image(upload, max_dimension: int = 1920, quality: int = 78) -> bytes:
-    """Optimizes and compresses an uploaded image in-memory using Pillow.
-    
+def optimize_uploaded_image(upload, max_dimension: int = 1920, quality: int = 86) -> bytes:
+    """Optimizes and compresses an uploaded image in-memory using Pillow while preserving format.
+
     - Auto-orients EXIF.
     - Resizes to max_dimension (maintaining aspect ratio) if larger.
-    - Compresses with quality=78 to keep sizes small (30-150 KB).
+    - Compresses at crisp e-commerce quality.
     """
     upload.seek(0)
     data = upload.read()
@@ -322,12 +322,11 @@ def optimize_uploaded_image(upload, max_dimension: int = 1920, quality: int = 78
             w, h = img.size
             if w > max_dimension or h > max_dimension:
                 img.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-            
+
             out = BytesIO()
             if fmt == 'WEBP':
                 img.save(out, format='WEBP', quality=quality, method=4)
             elif fmt == 'PNG':
-                # Use balanced compression (level 6) to avoid multi-second CPU stalls on 0.1-vCPU hosts.
                 img.save(out, format='PNG', compress_level=6)
             else:
                 if img.mode not in ('RGB', 'L'):
@@ -339,8 +338,63 @@ def optimize_uploaded_image(upload, max_dimension: int = 1920, quality: int = 78
         return data
 
 
-def generate_thumbnail(upload, size: tuple = (400, 500), quality: int = 75) -> bytes:
-    """Generates a small product card thumbnail (30-50 KB) in WebP format."""
+def prepare_stored_image(upload, fallback_ext: str = '.webp', max_dimension: int = 1600, quality: int = 88):
+    """Normalize an Admin upload to crisp WebP with a content-hashed filename so updates never serve stale cache."""
+    import hashlib
+    from django.core.files.base import ContentFile
+
+    raw_name = sanitize_filename(getattr(upload, 'name', 'upload.webp'), fallback_ext=fallback_ext)
+    stem = Path(raw_name).stem or 'upload'
+    try:
+        upload.seek(0)
+        data = upload.read()
+        upload.seek(0)
+    except Exception:
+        data = b''
+    if not data:
+        return ContentFile(b'', name=f'{stem}.webp')
+
+    out_bytes = data
+    ext = '.webp'
+    try:
+        from PIL import ImageOps
+        with Image.open(BytesIO(data)) as img:
+            img = ImageOps.exif_transpose(img)
+            w, h = img.size
+            if w > max_dimension or h > max_dimension:
+                img.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+            out = BytesIO()
+            has_alpha = 'A' in img.getbands() or 'transparency' in img.info
+            img = img.convert('RGBA' if has_alpha else 'RGB')
+            img.save(out, format='WEBP', quality=quality, method=4)
+            out_bytes = out.getvalue()
+    except Exception as exc:
+        logger.warning('Could not convert uploaded image to WebP, falling back to format-preserving optimize: %s', exc)
+        out_bytes = optimize_uploaded_image(upload, max_dimension=max_dimension, quality=quality)
+        ext = Path(raw_name).suffix.lower() or fallback_ext
+
+    digest = hashlib.sha256(out_bytes).hexdigest()[:8]
+    return ContentFile(out_bytes, name=f'{stem}_{digest}{ext}')
+
+
+ALLOWED_RESPONSIVE_WIDTHS = (320, 480, 640, 800, 960, 1280, 1600)
+
+
+def _snap_responsive_width(raw_w) -> int:
+    try:
+        requested = int(raw_w)
+    except (TypeError, ValueError):
+        return 0
+    if requested <= 0:
+        return 0
+    for bucket in ALLOWED_RESPONSIVE_WIDTHS:
+        if requested <= bucket:
+            return bucket
+    return ALLOWED_RESPONSIVE_WIDTHS[-1]
+
+
+def generate_thumbnail(upload, size: tuple = (400, 500), quality: int = 84) -> bytes:
+    """Generates a sharp WebP variant bounded to `size` preserving aspect ratio."""
     upload.seek(0)
     data = upload.read()
     upload.seek(0)
@@ -354,24 +408,22 @@ def generate_thumbnail(upload, size: tuple = (400, 500), quality: int = 75) -> b
             img.thumbnail(size, Image.Resampling.LANCZOS)
             out = BytesIO()
             img = img.convert('RGBA' if 'A' in img.getbands() or 'transparency' in img.info else 'RGB')
-            img.save(out, format='WEBP', quality=quality, method=6)
+            img.save(out, format='WEBP', quality=quality, method=4)
             return out.getvalue()
     except Exception as exc:
         logger.warning('Could not generate thumbnail, fallback to original: %s', exc)
         return data
 
 
-@lru_cache(maxsize=128)
-def _cached_thumbnail(path, modified_ns, byte_size):
+@lru_cache(maxsize=256)
+def _cached_variant(path, modified_ns, byte_size, max_width, max_height, quality):
     # File identity invalidates an edited upload; bound RAM usage by entry count.
     with open(path, 'rb') as source:
-        return generate_thumbnail(source)
+        return generate_thumbnail(source, size=(max_width, max_height), quality=quality)
 
 
 def secure_media_serve(request, path: str):
-    """Securely serves media files from MEDIA_ROOT with strict headers preventing
-    code execution or MIME-type confusion attacks.
-    """
+    """Securely serves media files with dynamic WebP resizing, ETag, and strict headers."""
     media_root = Path(settings.MEDIA_ROOT).resolve()
 
     # Reject null bytes or traversal
@@ -410,18 +462,44 @@ def secure_media_serve(request, path: str):
     }
     content_type = content_types.get(ext, 'application/octet-stream')
 
-    wants_thumbnail = request.GET.get('thumbnail') == '1' or request.GET.get('format') == 'webp'
+    requested_width = _snap_responsive_width(request.GET.get('w'))
+    wants_thumbnail = request.GET.get('thumbnail') == '1' or request.GET.get('format') == 'webp' or requested_width > 0
+    if requested_width > 0:
+        box = (requested_width, int(requested_width * 1.5))
+        quality = 88 if requested_width >= 1200 else 86
+        variant_key = f'w{requested_width}'
+    elif request.GET.get('thumbnail') == '1':
+        box = (400, 500)
+        quality = 84
+        variant_key = 'thumb'
+    elif wants_thumbnail:
+        box = (1280, 1920)
+        quality = 86
+        variant_key = 'webp'
+    else:
+        box = None
+        quality = 86
+        variant_key = 'orig'
+
     if target_path.is_file():
-        if wants_thumbnail:
-            stat = target_path.stat()
-            data = _cached_thumbnail(str(target_path), stat.st_mtime_ns, stat.st_size)
-            # The optimizer can fall back to the original on decode failure.
+        stat = target_path.stat()
+        etag = f'W/"{stat.st_size}-{stat.st_mtime_ns}-{variant_key}"'
+        if request.META.get('HTTP_IF_NONE_MATCH') == etag:
+            not_modified = HttpResponse(status=304)
+            not_modified['ETag'] = etag
+            not_modified['Cache-Control'] = 'public, max-age=86400, stale-while-revalidate=604800'
+            not_modified['CDN-Cache-Control'] = 'public, s-maxage=604800, stale-while-revalidate=2592000'
+            return not_modified
+
+        if box is not None:
+            data = _cached_variant(str(target_path), stat.st_mtime_ns, stat.st_size, box[0], box[1], quality)
             is_webp = data[:4] == b'RIFF' and data[8:12] == b'WEBP'
             response = HttpResponse(data, content_type='image/webp' if is_webp else content_type)
         else:
             response = FileResponse(target_path.open('rb'), content_type=content_type)
+        response['ETag'] = etag
     else:
-        data = generate_thumbnail(BytesIO(restored_bytes)) if wants_thumbnail else restored_bytes
+        data = generate_thumbnail(BytesIO(restored_bytes), size=box, quality=quality) if box is not None else restored_bytes
         is_webp = data[:4] == b'RIFF' and data[8:12] == b'WEBP'
         response = HttpResponse(data, content_type='image/webp' if is_webp else content_type)
     # Security headers to ensure browsers never execute uploaded files as code
@@ -432,4 +510,5 @@ def secure_media_serve(request, path: str):
     response['Cross-Origin-Resource-Policy'] = 'cross-origin'
     response['Vary'] = 'Accept'
     response['Cache-Control'] = 'public, max-age=86400, stale-while-revalidate=604800'
+    response['CDN-Cache-Control'] = 'public, s-maxage=604800, stale-while-revalidate=2592000'
     return response

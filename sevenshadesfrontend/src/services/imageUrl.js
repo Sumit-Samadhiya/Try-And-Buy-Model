@@ -1,36 +1,67 @@
 import { serverURL } from './FetchDjangoApiServices';
-import catalogImages from './catalogImages.json';
 
 const PLACEHOLDER_IMAGE = '/images/product-placeholder.svg';
+const EDGE_HOSTS = new Set(['doordrape.com', 'www.doordrape.com', 'try-and-buy-model.vercel.app']);
 
-const optimized = (source, width) => {
-  const key = source.replace(/^\/?media\//, '').replace(/^\/+/, '');
-  const variants = catalogImages[key.startsWith('static/') ? key : `static/${key}`];
-  if (!variants) return undefined;
-  return variants[String(width)];
+const mediaBase = () => {
+  if (typeof window !== 'undefined' && EDGE_HOSTS.has(window.location.hostname)) {
+    return '';
+  }
+  return serverURL.replace(/\/+$/, '');
+};
+
+const isManagedMediaUrl = (url) => {
+  if (!url) return false;
+  if (url.startsWith('/media/')) return true;
+  const backendBase = serverURL.replace(/\/+$/, '');
+  return url.startsWith(`${backendBase}/media/`);
+};
+
+const appendMediaResize = (url, width) => {
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}w=${width}&format=webp`;
 };
 
 export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', hero = false) => {
   const raw = String(value || '').trim();
   if (!raw) return { src: PLACEHOLDER_IMAGE };
+
   // Cloudinary transformations contain commas; never split an absolute URL.
   const first = /^https?:\/\//i.test(raw) ? raw : raw.split(',')[0].trim();
+  if (!first) return { src: PLACEHOLDER_IMAGE };
+
   if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(first) && !/\/s--/.test(first)) {
-    const widths = hero ? [480, 960, 1600] : [320, 480, 800];
-    const url = width => first.replace('/image/upload/', `/image/upload/f_auto,q_auto,c_limit,w_${width}/`);
-    return { src: url(hero ? 960 : 480), srcSet: widths.map(w => `${url(w)} ${w}w`).join(', '), sizes,
-      onError: event => { const target = event.currentTarget; if (target.dataset.fallback) return;
-        target.dataset.fallback = 'true'; target.removeAttribute('srcset'); target.src = first; } };
+    const widths = hero ? [640, 960, 1280, 1600] : [480, 640, 960];
+    const url = width => first.replace('/image/upload/', `/image/upload/f_auto,q_auto:good,c_limit,w_${width}/`);
+    return {
+      src: url(hero ? 1280 : 640),
+      srcSet: widths.map(w => `${url(w)} ${w}w`).join(', '),
+      sizes,
+      onError: event => {
+        const target = event.currentTarget;
+        target.removeAttribute('srcset');
+        if (!target.dataset.fallback) {
+          target.dataset.fallback = 'orig';
+          target.src = first;
+          return;
+        }
+        if (target.dataset.fallback === 'done') return;
+        target.dataset.fallback = 'done';
+        target.src = PLACEHOLDER_IMAGE;
+      },
+    };
   }
-  const widths = hero ? [480, 960, 1600] : [480, 960];
-  const sources = widths.map(width => optimized(first, width));
-  if (sources.some(source => !source)) {
-    const original = imageUrl(value);
-    if (!original) return { src: PLACEHOLDER_IMAGE };
-    const localUpload = original.startsWith(`${serverURL.replace(/\/+$/, '')}/media/`);
-    const primary = !hero && localUpload ? `${original}?thumbnail=1` : original;
+
+  const original = imageUrl(value);
+  if (!original) return { src: PLACEHOLDER_IMAGE };
+
+  if (isManagedMediaUrl(original)) {
+    const widths = hero ? [640, 960, 1280, 1600] : [480, 640, 960];
+    const primary = appendMediaResize(original, hero ? 1280 : 640);
     return {
       src: primary,
+      srcSet: widths.map(w => `${appendMediaResize(original, w)} ${w}w`).join(', '),
+      sizes,
       onError: event => {
         const target = event.currentTarget;
         target.removeAttribute('srcset');
@@ -45,56 +76,48 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
       },
     };
   }
+
   return {
-    src: sources[hero ? 1 : 0],
-    srcSet: sources.map((source, i) => `${source} ${widths[i]}w`).join(', '),
-    sizes,
+    src: original,
     onError: event => {
       const target = event.currentTarget;
-      if (target.dataset.fallback) return;
-      target.dataset.fallback = 'true';
-      target.removeAttribute('srcset');
-      const key = first.replace(/^\/?media\//, '').replace(/^\/+/, '');
-      target.src = catalogImages[key.startsWith('static/') ? key : `static/${key}`]?.[hero ? '960' : '480'] || imageUrl(value);
+      if (target.dataset.fallback === 'done') return;
+      target.dataset.fallback = 'done';
+      target.src = PLACEHOLDER_IMAGE;
     },
   };
 };
 
-// Django ImageField (MainCategory, Brands, Product, MySubCategory) serializes as 'static/filename.jpg'.
-// ProductDetails.icon (TextField) previously stored just 'filename.jpg' (old data) and now stores
-// 'static/filename.jpg' (new data after fix). All files are physically in MEDIA_ROOT/static/ and
-// served at /media/static/<filename> via secure_media_serve.
+// Dynamic media resolver: resolves all DB/relative media paths directly through the live media pipeline
+// (same-origin Edge CDN on production hosts, backend /media/ locally) without build-time static overrides.
 export default function imageUrl(value) {
   const raw = String(value || '').trim();
   if (!raw) return undefined;
 
-  // Already a full absolute URL or blob/data URI — return as-is
-  if (/^(https?:\/\/|blob:|data:image\/)/i.test(raw)) return raw;
+  if (/^(blob:|data:image\/)/i.test(raw)) return raw;
 
-  const thumbnail = optimized(raw.split(',')[0].trim(), 960);
-  if (thumbnail) return thumbnail;
+  if (/^https?:\/\//i.test(raw)) {
+    const backendMediaPrefix = `${serverURL.replace(/\/+$/, '')}/media/`;
+    if (raw.startsWith(backendMediaPrefix)) {
+      const tail = raw.slice(backendMediaPrefix.length).replace(/^\/+/, '');
+      return `${mediaBase()}/media/${tail}`;
+    }
+    return raw;
+  }
 
-  // Handle comma-separated multi-image values (ProductDetails) — use first image only
+  // Multi-image comma-separated strings (e.g., ProductDetails.icon) — use first entry.
   const first = raw.split(',')[0].trim();
   if (!first) return undefined;
 
-  // Strip any leading slash and normalise backslashes
   const relative = first.replace(/\\/g, '/').replace(/^\/+/, '');
   if (!relative) return undefined;
 
-  const base = serverURL.replace(/\/+$/, '');
-
-  // Paths already starting with 'media/' — just prefix with base URL
+  const base = mediaBase();
   if (/^media\//.test(relative)) {
     return `${base}/${relative}`;
   }
-
-  // Paths starting with 'static/' — these are Django ImageField paths stored in MEDIA_ROOT.
-  // They must be served through /media/ (NOT the /static/ URL for compiled frontend assets).
   if (/^static\//.test(relative)) {
     return `${base}/media/${relative}`;
   }
-
-  // Legacy ProductDetails paths: bare filenames like 'image.jpg' — they live in MEDIA_ROOT/static/
   return `${base}/media/static/${relative}`;
 }

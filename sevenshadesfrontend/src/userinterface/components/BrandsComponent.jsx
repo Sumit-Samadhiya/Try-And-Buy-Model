@@ -1,4 +1,4 @@
-import imageUrl from '../../services/imageUrl';
+import { responsiveImage } from '../../services/imageUrl';
 import Slider from "react-slick";
 import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
@@ -49,7 +49,9 @@ export default function BrandsComponent(props) {
                         title={item.brandname || 'Brand'}
                     >
                         <img
-                            src={imageUrl(item.icon)}
+                            width={240}
+                            height={160}
+                            {...responsiveImage(item.icon, '(max-width: 600px) 50vw, 20vw')}
                             alt={item.brandname || ''}
                             loading="lazy"
                             decoding="async"

@@ -16,7 +16,7 @@ module.exports = async function handler(req, res) {
     'user_budget_bazaar_list',
   ]);
   const params = new URLSearchParams(search);
-  if (!allowed.has(name) || [...params].some(([k, v]) => !['page', 'page_size', 'maincategoryid', 'subcategoryid', 'brandid', 'productid', 'limit'].includes(k) || !/^[1-9][0-9]{0,5}$/.test(v)) ||
+  if (!allowed.has(name) || [...params].some(([k, v]) => !['page', 'page_size', 'maincategoryid', 'subcategoryid', 'brandid', 'productid', 'limit', 'curated_only'].includes(k) || !/^[1-9][0-9]{0,5}$/.test(v)) ||
       (params.has('page_size') && Number(params.get('page_size')) > 48)) {
     return res.status(400).json({ status: false });
   }
