@@ -123,3 +123,61 @@ test('size variant matrix: selection, data retention on removal, and validation'
   ]);
 });
 
+test('1-step product + variants creation auto-selects single brand and applies quick fill to all sizes', async () => {
+  postData
+    .mockResolvedValueOnce({ status: true, message: 'Product saved successfully.', id: 42 })
+    .mockResolvedValueOnce({ status: true, message: '2 size variants created successfully.', created: 2 });
+
+  show({ variant: false });
+  await screen.findByLabelText('Product name');
+
+  expect(screen.getByLabelText('Brand')).toHaveTextContent('Test brand');
+  await choose('Category', 'Clothing');
+  await choose('Subcategory', 'Shirts');
+  fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Linen Co-ord' } });
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Breathable summer co-ord' } });
+  fireEvent.change(screen.getByLabelText('Colour'), { target: { value: 'Forest Green' } });
+
+  fireEvent.click(screen.getByText('S'));
+  fireEvent.click(screen.getByText('M'));
+  fireEvent.change(screen.getByLabelText('All stock'), { target: { value: '12' } });
+  fireEvent.change(screen.getByLabelText('All price (₹)'), { target: { value: '999' } });
+  fireEvent.change(screen.getByLabelText('All offer (₹)'), { target: { value: '799' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply to all' }));
+
+  expect(screen.getByLabelText('Stock for S')).toHaveValue(12);
+  expect(screen.getByLabelText('Price for M')).toHaveValue(999);
+  expect(screen.getByLabelText('Offer price for M')).toHaveValue(799);
+
+  fireEvent.change(screen.getByLabelText('Product images'), {
+    target: { files: [new File(['img'], 'coord.jpg', { type: 'image/jpeg' })] }
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: /Create Product & 2 Variants/i }));
+
+  await waitFor(() => expect(postData).toHaveBeenCalledWith('product_submit', expect.any(FormData)));
+  await waitFor(() => expect(postData).toHaveBeenCalledWith('productdetails_batch_submit', expect.any(FormData)));
+
+  const batchCall = postData.mock.calls.find(c => c[0] === 'productdetails_batch_submit')[1];
+  expect(batchCall.get('productid')).toBe('42');
+  expect(batchCall.get('productsubname')).toBe('Linen Co-ord - Forest Green');
+  expect(JSON.parse(batchCall.get('variants'))).toEqual([
+    { size: 'S', qty: '12', price: '999', offerprice: '799', sku: '' },
+    { size: 'M', qty: '12', price: '999', offerprice: '799', sku: '' },
+  ]);
+});
+
+test('+ Variant from product row pre-fills description and auto-suggests variant name from colour', async () => {
+  show({ list: true });
+  await screen.findByText('Cotton shirt');
+  fireEvent.click(screen.getByRole('button', { name: '+ Variant' }));
+
+  expect(await screen.findByText('ADDING VARIANT FOR')).toBeInTheDocument();
+  expect(screen.getByLabelText('Description')).toHaveValue('Cotton');
+  expect(screen.getByLabelText('Variant name')).toHaveValue('Cotton shirt');
+
+  fireEvent.change(screen.getByLabelText('Colour'), { target: { value: 'Olive' } });
+  expect(screen.getByLabelText('Variant name')).toHaveValue('Cotton shirt - Olive');
+});
+
+

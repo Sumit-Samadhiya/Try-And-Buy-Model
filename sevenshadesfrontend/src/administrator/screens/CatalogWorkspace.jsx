@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, ButtonGroup, Chip, Dialog, DialogContent, DialogTitle, Divider, Grid, IconButton, LinearProgress, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonGroup, Chip, Dialog, DialogContent, DialogTitle, Divider, FormControlLabel, Grid, IconButton, LinearProgress, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { getData, postData } from '../../services/FetchDjangoApiServices';
 import { validateFields } from '../../services/validation';
@@ -12,10 +12,174 @@ const endpoints = variant => variant ? {list:'productdetails_list',create:'produ
 
 // Quick-select sizes for the variant matrix; admins may also add a custom size.
 const COMMON_SIZES = ['Free Size', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
-const newSizeRow = (size, basePrice = '') => ({ size, qty: '', price: basePrice, offerprice: '0', sku: '' });
+const newSizeRow = (size, basePrice = '', baseQty = '', baseOffer = '0') => ({
+  size,
+  qty: baseQty,
+  price: basePrice,
+  offerprice: baseOffer === '' ? '0' : baseOffer,
+  sku: '',
+});
+const suggestVariantName = (productName, color) => {
+  const name = String(productName || '').trim();
+  const shade = String(color || '').trim();
+  if (!name) return shade.slice(0, 70);
+  if (!shade) return name.slice(0, 70);
+  return `${name} - ${shade}`.slice(0, 70);
+};
+
+function SizeMatrixSection({
+  colorLabel,
+  sizeRows,
+  selectedSizes,
+  existingSizes,
+  customSize,
+  setCustomSize,
+  quickFill,
+  setQuickFill,
+  onApplyQuickFill,
+  onToggleSize,
+  onAddCustomSize,
+  onUpdateRow,
+  onRemoveRow,
+  variantError,
+  busy,
+}) {
+  return (
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+      <Stack spacing={1.5}>
+        <Typography variant="subtitle1" fontWeight={700}>Sizes & stock</Typography>
+        <Typography variant="body2" color="text.secondary">
+          Pick the sizes for this {colorLabel ? `"${colorLabel}" ` : ''}product. Optionally fill default stock & price once to apply across all selected sizes.
+        </Typography>
+        <Stack direction="row" gap={1} flexWrap="wrap">
+          {COMMON_SIZES.map(sizeLabel => {
+            const active = selectedSizes.includes(sizeLabel.toLowerCase());
+            const alreadyExists = existingSizes.has(sizeLabel.toLowerCase());
+            return (
+              <Chip
+                key={sizeLabel}
+                label={alreadyExists ? `${sizeLabel} ✓` : sizeLabel}
+                color={active ? 'primary' : 'default'}
+                variant={active ? 'filled' : 'outlined'}
+                onClick={() => !alreadyExists && onToggleSize(sizeLabel)}
+                disabled={busy || alreadyExists}
+                title={alreadyExists ? 'This size already exists for this product/colour' : undefined}
+                sx={{ fontWeight: 600 }}
+              />
+            );
+          })}
+        </Stack>
+        {existingSizes.size > 0 && (
+          <Typography variant="caption" color="text.secondary">
+            Sizes marked ✓ already exist for this product and colour, so they can’t be added again.
+          </Typography>
+        )}
+        <Stack direction={{ xs: 'column', sm: 'row' }} gap={1} alignItems={{ sm: 'center' }} flexWrap="wrap">
+          <TextField
+            size="small"
+            label="Custom size"
+            value={customSize}
+            disabled={busy}
+            onChange={e => setCustomSize(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); onAddCustomSize(); } }}
+            inputProps={{ maxLength: 70 }}
+            sx={{ maxWidth: 180 }}
+          />
+          <Button variant="outlined" size="small" disabled={busy || !customSize.trim()} onClick={onAddCustomSize}>
+            Add size
+          </Button>
+          <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' }, mx: 0.5 }} />
+          <TextField
+            type="number"
+            size="small"
+            label="All stock"
+            value={quickFill.qty}
+            disabled={busy}
+            inputProps={{ min: 0, step: 1 }}
+            onChange={e => setQuickFill(prev => ({ ...prev, qty: e.target.value }))}
+            sx={{ width: 105 }}
+          />
+          <TextField
+            type="number"
+            size="small"
+            label="All price (₹)"
+            value={quickFill.price}
+            disabled={busy}
+            inputProps={{ min: 1, step: 1 }}
+            onChange={e => setQuickFill(prev => ({ ...prev, price: e.target.value }))}
+            sx={{ width: 120 }}
+          />
+          <TextField
+            type="number"
+            size="small"
+            label="All offer (₹)"
+            value={quickFill.offerprice}
+            disabled={busy}
+            inputProps={{ min: 0, step: 1 }}
+            onChange={e => setQuickFill(prev => ({ ...prev, offerprice: e.target.value }))}
+            sx={{ width: 120 }}
+          />
+          <Button
+            variant="outlined"
+            size="small"
+            disabled={busy || !sizeRows.length || (!quickFill.qty && !quickFill.price && quickFill.offerprice === '')}
+            onClick={onApplyQuickFill}
+          >
+            Apply to all
+          </Button>
+        </Stack>
+
+        {variantError && <Alert severity="error">{variantError}</Alert>}
+
+        {sizeRows.length > 0 && (
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  {['Size', 'Stock', 'Price (₹)', 'Offer (₹)', 'SKU', ''].map(h => <TableCell key={h}>{h}</TableCell>)}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {sizeRows.map(r => (
+                  <TableRow key={r.size}>
+                    <TableCell><Chip size="small" label={r.size} /></TableCell>
+                    <TableCell>
+                      <TextField type="number" size="small" value={r.qty} disabled={busy}
+                        inputProps={{ min: 0, step: 1, 'aria-label': `Stock for ${r.size}` }}
+                        onChange={e => onUpdateRow(r.size, 'qty', e.target.value)} sx={{ width: 90 }} />
+                    </TableCell>
+                    <TableCell>
+                      <TextField type="number" size="small" value={r.price} disabled={busy}
+                        inputProps={{ min: 1, step: 1, 'aria-label': `Price for ${r.size}` }}
+                        onChange={e => onUpdateRow(r.size, 'price', e.target.value)} sx={{ width: 100 }} />
+                    </TableCell>
+                    <TableCell>
+                      <TextField type="number" size="small" value={r.offerprice} disabled={busy}
+                        inputProps={{ min: 0, step: 1, 'aria-label': `Offer price for ${r.size}` }}
+                        onChange={e => onUpdateRow(r.size, 'offerprice', e.target.value)} sx={{ width: 100 }} />
+                    </TableCell>
+                    <TableCell>
+                      <TextField size="small" value={r.sku} disabled={busy} placeholder="optional"
+                        inputProps={{ maxLength: 60, 'aria-label': `SKU for ${r.size}` }}
+                        onChange={e => onUpdateRow(r.size, 'sku', e.target.value)} sx={{ width: 130 }} />
+                    </TableCell>
+                    <TableCell>
+                      <IconButton size="small" color="error" disabled={busy} aria-label={`Remove ${r.size}`} onClick={() => onRemoveRow(r.size)}>✕</IconButton>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
 
 function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) {
   const api = endpoints(variant);
+  const defaultBrandId = !variant && (catalog.brands || []).length === 1 ? String(catalog.brands[0].id) : '';
   const initial = () => {
     if (row) {
       return { ...blank, ...row, ...Object.fromEntries(['maincategoryid','subcategoryid','brandid','productid'].map(key => [key, idOf(row[key])])) };
@@ -27,17 +191,23 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
         subcategoryid: idOf(parentProduct.subcategoryid),
         brandid: idOf(parentProduct.brandid),
         productid: idOf(parentProduct.id),
+        productsubname: suggestVariantName(parentProduct.productname, ''),
+        description: String(parentProduct.description || '').slice(0, 150),
       };
     }
-    return { ...blank };
+    return { ...blank, brandid: defaultBrandId };
   };
 
   const [values, setValues] = useState(initial), [files, setFiles] = useState([]), [errors, setErrors] = useState({}), [message, setMessage] = useState(''), [busy, setBusy] = useState(false), [fileKey, setFileKey] = useState(0);
+  const [createWithVariants, setCreateWithVariants] = useState(!variant && !row);
+  const [createdProductId, setCreatedProductId] = useState('');
+  const [variantNameEdited, setVariantNameEdited] = useState(false);
+  const [quickFill, setQuickFill] = useState({ qty: '', price: '', offerprice: '0' });
   const previews = useMemo(() => files.map(file => URL.createObjectURL(file)), [files]);
   useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews]);
 
-  // Size matrix: only when creating NEW variants (single colour, many sizes).
-  const useMatrix = variant && !row;
+  // Size matrix: used both when creating NEW variants and in 1-step Product + Variants creation.
+  const useMatrix = (variant && !row) || (!variant && !row && createWithVariants);
   const [sizeRows, setSizeRows] = useState([]); // [{size, qty, price, offerprice, sku}]
   const [customSize, setCustomSize] = useState('');
   const [variantError, setVariantError] = useState('');
@@ -45,20 +215,20 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
 
   // Sizes that already exist for the chosen product + colour (backend rejects duplicates).
   const existingSizes = useMemo(() => {
-    if (!useMatrix || !values.productid || !values.color.trim()) return new Set();
+    if (!variant || !useMatrix || !values.productid || !values.color.trim()) return new Set();
     const color = values.color.trim().toLowerCase();
     return new Set((catalog.variants || [])
       .filter(v => idOf(v.productid?.id ?? v.productid) === String(values.productid) && String(v.color || '').trim().toLowerCase() === color)
       .map(v => String(v.size || '').trim().toLowerCase()));
-  }, [useMatrix, values.productid, values.color, catalog.variants]);
+  }, [variant, useMatrix, values.productid, values.color, catalog.variants]);
 
   const toggleSize = (size) => {
     setVariantError('');
     setSizeRows(previous => {
       const exists = previous.find(r => r.size.toLowerCase() === size.toLowerCase());
       if (exists) return previous.filter(r => r.size.toLowerCase() !== size.toLowerCase());
-      // Preserve existing rows; seed price from the current base price if entered.
-      return [...previous, newSizeRow(size, values.price || '')];
+      // Preserve existing rows; seed price/stock/offer from quickFill or current base price.
+      return [...previous, newSizeRow(size, quickFill.price || values.price || '', quickFill.qty || '', quickFill.offerprice || '0')];
     });
   };
 
@@ -67,9 +237,19 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     if (!label) return;
     if (selectedSizes.includes(label.toLowerCase())) { setCustomSize(''); return; }
     if (existingSizes.has(label.toLowerCase())) { setVariantError(`Size "${label}" already exists for this product and colour.`); return; }
-    setSizeRows(previous => [...previous, newSizeRow(label, values.price || '')]);
+    setSizeRows(previous => [...previous, newSizeRow(label, quickFill.price || values.price || '', quickFill.qty || '', quickFill.offerprice || '0')]);
     setCustomSize('');
     setVariantError('');
+  };
+
+  const applyQuickFill = () => {
+    setVariantError('');
+    setSizeRows(previous => previous.map(r => ({
+      ...r,
+      qty: quickFill.qty !== '' ? quickFill.qty : r.qty,
+      price: quickFill.price !== '' ? quickFill.price : r.price,
+      offerprice: quickFill.offerprice !== '' ? quickFill.offerprice : r.offerprice,
+    })));
   };
 
   const updateSizeRow = (size, key, value) => {
@@ -84,11 +264,19 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
 
   const update = (key, value) => {
     setErrors(previous => ({ ...previous, [key]: '' }));
+    if (key === 'productsubname') setVariantNameEdited(true);
     setValues(previous => {
       const next = { ...previous, [key]: value };
       if (key === 'maincategoryid') { next.subcategoryid = ''; if (variant) { next.productid = ''; next.brandid = ''; } }
       if (key === 'subcategoryid' && variant) { next.productid = ''; next.brandid = ''; }
-      if (key === 'productid') next.brandid = idOf((catalog.products || []).find(item => idOf(item.id) === value)?.brandid);
+      if (key === 'productid') {
+        const chosen = (catalog.products || []).find(item => idOf(item.id) === value);
+        next.brandid = idOf(chosen?.brandid);
+        if (chosen && !previous.description.trim()) next.description = String(chosen.description || '').slice(0, 150);
+      }
+      if (key === 'color' && variant && !row && parentProduct && !variantNameEdited) {
+        next.productsubname = suggestVariantName(parentProduct.productname, value);
+      }
       return next;
     });
   };
@@ -108,6 +296,112 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     </Grid>
   );
 
+  const buildVariantList = () => sizeRows.map(r => ({
+    size: r.size.trim(),
+    qty: String(r.qty).trim(),
+    price: String(r.price).trim(),
+    offerprice: String(r.offerprice ?? '0').trim() || '0',
+    sku: (r.sku || '').trim(),
+  }));
+
+  const submitUnified = async () => {
+    setMessage('');
+    setVariantError('');
+    const prodKeys = ['maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description'];
+    const prodPayload = Object.fromEntries(prodKeys.map(k => [k, typeof values[k] === 'string' ? values[k].trim() : values[k]]));
+    const colorVal = String(values.color || '').trim();
+    const offerTypeVal = String(values.offertype || 'None').trim() || 'None';
+    const subnameVal = suggestVariantName(prodPayload.productname, colorVal);
+
+    const missing = {};
+    prodKeys.forEach(k => { if (!String(prodPayload[k] ?? '').trim()) missing[k] = 'This field is required.'; });
+    if (!colorVal) missing.color = 'This field is required.';
+    if (!sizeRows.length) {
+      setVariantError('Select at least one size and enter its stock and price.');
+      setErrors(missing);
+      return;
+    }
+
+    const prodForm = new FormData();
+    Object.entries(prodPayload).forEach(([k, v]) => prodForm.append(k, v));
+    if (files.length) prodForm.append('icon', files[0]);
+    const prodValidation = createdProductId ? {} : validateFields('product_submit', prodForm);
+
+    const variants = buildVariantList();
+    const batchPreview = new FormData();
+    batchPreview.append('maincategoryid', prodPayload.maincategoryid);
+    batchPreview.append('subcategoryid', prodPayload.subcategoryid);
+    batchPreview.append('brandid', prodPayload.brandid);
+    batchPreview.append('productid', createdProductId || '1');
+    batchPreview.append('productsubname', subnameVal);
+    batchPreview.append('description', prodPayload.description);
+    batchPreview.append('color', colorVal);
+    batchPreview.append('offertype', offerTypeVal);
+    batchPreview.append('variants', JSON.stringify(variants));
+    files.forEach(file => batchPreview.append('icon', file));
+    const batchValidation = validateFields('productdetails_batch_submit', batchPreview);
+
+    const mergedErrors = { ...missing, ...batchValidation, ...prodValidation };
+    if (batchValidation.variants) setVariantError(batchValidation.variants);
+    setErrors(mergedErrors);
+    if (Object.keys(mergedErrors).length) return;
+
+    setBusy(true);
+    let pid = createdProductId;
+    if (!pid) {
+      const prodRes = await postData('product_submit', prodForm);
+      if (!prodRes || !prodRes.status) {
+        setBusy(false);
+        setMessage(prodRes?.message || 'Could not create product. Please check fields.');
+        setErrors(Object.fromEntries(Object.entries(prodRes?.errors || {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])));
+        return;
+      }
+      pid = prodRes.id ?? prodRes.product?.id ?? '';
+      if (!pid) {
+        const refreshed = await getData('product_list');
+        const matches = (refreshed?.data || []).filter(p =>
+          idOf(p.maincategoryid) === prodPayload.maincategoryid &&
+          idOf(p.subcategoryid) === prodPayload.subcategoryid &&
+          idOf(p.brandid) === prodPayload.brandid &&
+          String(p.productname || '').trim() === prodPayload.productname
+        );
+        if (matches.length) pid = String(Math.max(...matches.map(m => Number(m.id))));
+      }
+      if (!pid) {
+        setBusy(false);
+        setMessage('Product was created, but could not link variants automatically. Open Products and click + Variant.');
+        return;
+      }
+      setCreatedProductId(String(pid));
+    }
+
+    const batchForm = new FormData();
+    batchForm.append('maincategoryid', prodPayload.maincategoryid);
+    batchForm.append('subcategoryid', prodPayload.subcategoryid);
+    batchForm.append('brandid', prodPayload.brandid);
+    batchForm.append('productid', String(pid));
+    batchForm.append('productsubname', subnameVal);
+    batchForm.append('description', prodPayload.description);
+    batchForm.append('color', colorVal);
+    batchForm.append('offertype', offerTypeVal);
+    batchForm.append('variants', JSON.stringify(variants));
+    files.forEach(file => batchForm.append('icon', file));
+
+    const batchRes = await postData('productdetails_batch_submit', batchForm);
+    setBusy(false);
+    if (batchRes && batchRes.status) {
+      setCreatedProductId('');
+      onSaved(`Product "${prodPayload.productname}" and ${variants.length} variant${variants.length === 1 ? '' : 's'} created successfully.`);
+      setValues({ ...blank, brandid: defaultBrandId });
+      setFiles([]); setFileKey(k => k + 1); setSizeRows([]); setCustomSize(''); setQuickFill({ qty: '', price: '', offerprice: '0' });
+    } else {
+      setMessage(`Product saved (#${pid}), but variants failed: ${batchRes?.message || 'Check size rows and retry.'}`);
+      if (batchRes?.errors) {
+        setErrors(Object.fromEntries(Object.entries(batchRes.errors).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])));
+      }
+    }
+  };
+
   const submitMatrix = async () => {
     setMessage('');
     setVariantError('');
@@ -119,13 +413,7 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     if (!sizeRows.length) { setVariantError('Select at least one size and enter its stock and price.'); setErrors(sharedMissing); return; }
     if (Object.keys(sharedMissing).length) { setErrors(sharedMissing); return; }
 
-    const variants = sizeRows.map(r => ({
-      size: r.size.trim(),
-      qty: String(r.qty).trim(),
-      price: String(r.price).trim(),
-      offerprice: String(r.offerprice ?? '0').trim() || '0',
-      sku: (r.sku || '').trim(),
-    }));
+    const variants = buildVariantList();
 
     const body = new FormData();
     Object.entries(shared).forEach(([key, value]) => body.append(key, value));
@@ -142,7 +430,7 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     setBusy(false);
     if (result.status) {
       onSaved(result.message);
-      setValues({ ...blank }); setFiles([]); setFileKey(key => key + 1); setSizeRows([]); setCustomSize('');
+      setValues(initial()); setVariantNameEdited(false); setFiles([]); setFileKey(key => key + 1); setSizeRows([]); setCustomSize(''); setQuickFill({ qty: '', price: '', offerprice: '0' });
     } else {
       setMessage(result.message || 'Could not save the sizes. Please retry.');
       const flattened = Object.fromEntries(Object.entries(result.errors || {}).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value]));
@@ -158,6 +446,7 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
   const submit = async (event) => {
     event.preventDefault();
     if (busy) return;
+    if (!variant && !row && createWithVariants) return submitUnified();
     if (useMatrix) return submitMatrix();
     const keys = ['maincategoryid', 'subcategoryid', 'brandid', 'description', ...(variant ? ['productid', 'productsubname', 'qty', 'price', 'offerprice', 'size', 'color', 'offertype', 'sku'] : ['productname'])];
     const payload = Object.fromEntries(keys.map(key => [key, typeof values[key] === 'string' ? values[key].trim() : values[key]]));
@@ -178,7 +467,7 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     setBusy(false);
     if (result.status) {
       onSaved(result.message);
-      if (!row) { setValues({ ...blank }); setFiles([]); setFileKey(key => key + 1); }
+      if (!row) { setValues(initial()); setFiles([]); setFileKey(key => key + 1); }
     } else {
       setMessage(result.message || 'Could not save. Please retry.');
       setErrors(Object.fromEntries(Object.entries(result.errors || {}).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])));
@@ -204,12 +493,45 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     <Box component="form" onSubmit={submit}>
       <Stack spacing={2}>
         {message && <Alert severity="error">{message}</Alert>}
+
+        {!variant && !row && (
+          <Paper variant="outlined" sx={{ px: 2, py: 1, borderRadius: 2, bgcolor: 'action.hover' }}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={createWithVariants}
+                  disabled={busy || !!createdProductId}
+                  onChange={e => { setCreateWithVariants(e.target.checked); setVariantError(''); setErrors({}); }}
+                />
+              }
+              label={<Typography variant="body2" fontWeight={700}>Add colour, sizes, price & stock in 1 step (Recommended)</Typography>}
+            />
+          </Paper>
+        )}
+
+        {variant && parentProduct && (
+          <Paper variant="outlined" sx={{ px: 2, py: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={700}>ADDING VARIANT FOR</Typography>
+            <Typography variant="subtitle1" fontWeight={800}>
+              {parentProduct.productname}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {parentProduct.maincategoryid?.maincategoryname} → {parentProduct.subcategoryid?.subcategoryname} • {parentProduct.brandid?.brandname}
+            </Typography>
+          </Paper>
+        )}
+
         <Grid container spacing={2}>
-          {select('maincategoryid', 'Category', catalog.categories, 'maincategoryname', !!parentProduct)}
-          {select('subcategoryid', 'Subcategory', subs, 'subcategoryname', !values.maincategoryid || !!parentProduct)}
-          {variant && select('productid', 'Product', products, 'productname', !values.subcategoryid || !!parentProduct)}
-          {select('brandid', 'Brand', catalog.brands, 'brandname', variant || !!parentProduct)}
-          {field(variant ? 'productsubname' : 'productname', variant ? 'Variant name' : 'Product name')}
+          {!(variant && parentProduct) && (
+            <>
+              {select('maincategoryid', 'Category', catalog.categories, 'maincategoryname', !!createdProductId)}
+              {select('subcategoryid', 'Subcategory', subs, 'subcategoryname', !values.maincategoryid || !!createdProductId)}
+              {variant && select('productid', 'Product', products, 'productname', !values.subcategoryid)}
+              {select('brandid', 'Brand', catalog.brands, 'brandname', variant || !!createdProductId)}
+            </>
+          )}
+          {!(variant && !row && parentProduct) && field(variant ? 'productsubname' : 'productname', variant ? 'Variant name' : 'Product name')}
+          {variant && !row && parentProduct && field('productsubname', 'Variant name')}
           {field('description', 'Description', 150)}
           {variant && !useMatrix && (
             <>
@@ -231,101 +553,30 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
         </Grid>
 
         {useMatrix && (
-          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-            <Stack spacing={1.5}>
-              <Typography variant="subtitle1" fontWeight={700}>Sizes & stock</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Pick the sizes for this {values.color ? `"${values.color}" ` : ''}product. Each selected size gets its own stock, price and optional SKU below.
-              </Typography>
-              <Stack direction="row" gap={1} flexWrap="wrap">
-                {COMMON_SIZES.map(sizeLabel => {
-                  const active = selectedSizes.includes(sizeLabel.toLowerCase());
-                  const alreadyExists = existingSizes.has(sizeLabel.toLowerCase());
-                  return (
-                    <Chip
-                      key={sizeLabel}
-                      label={alreadyExists ? `${sizeLabel} ✓` : sizeLabel}
-                      color={active ? 'primary' : 'default'}
-                      variant={active ? 'filled' : 'outlined'}
-                      onClick={() => !alreadyExists && toggleSize(sizeLabel)}
-                      disabled={busy || alreadyExists}
-                      title={alreadyExists ? 'This size already exists for this product/colour' : undefined}
-                      sx={{ fontWeight: 600 }}
-                    />
-                  );
-                })}
-              </Stack>
-              {existingSizes.size > 0 && (
-                <Typography variant="caption" color="text.secondary">
-                  Sizes marked ✓ already exist for this product and colour, so they can’t be added again.
-                </Typography>
-              )}
-              <Stack direction="row" gap={1} alignItems="center">
-                <TextField
-                  size="small"
-                  label="Custom size"
-                  value={customSize}
-                  disabled={busy}
-                  onChange={e => setCustomSize(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addCustomSize(); } }}
-                  inputProps={{ maxLength: 70 }}
-                  sx={{ maxWidth: 200 }}
-                />
-                <Button variant="outlined" size="small" disabled={busy || !customSize.trim()} onClick={addCustomSize}>
-                  Add size
-                </Button>
-              </Stack>
-
-              {variantError && <Alert severity="error">{variantError}</Alert>}
-
-              {sizeRows.length > 0 && (
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        {['Size', 'Stock', 'Price (₹)', 'Offer (₹)', 'SKU', ''].map(h => <TableCell key={h}>{h}</TableCell>)}
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {sizeRows.map(r => (
-                        <TableRow key={r.size}>
-                          <TableCell><Chip size="small" label={r.size} /></TableCell>
-                          <TableCell>
-                            <TextField type="number" size="small" value={r.qty} disabled={busy}
-                              inputProps={{ min: 0, step: 1, 'aria-label': `Stock for ${r.size}` }}
-                              onChange={e => updateSizeRow(r.size, 'qty', e.target.value)} sx={{ width: 90 }} />
-                          </TableCell>
-                          <TableCell>
-                            <TextField type="number" size="small" value={r.price} disabled={busy}
-                              inputProps={{ min: 1, step: 1, 'aria-label': `Price for ${r.size}` }}
-                              onChange={e => updateSizeRow(r.size, 'price', e.target.value)} sx={{ width: 100 }} />
-                          </TableCell>
-                          <TableCell>
-                            <TextField type="number" size="small" value={r.offerprice} disabled={busy}
-                              inputProps={{ min: 0, step: 1, 'aria-label': `Offer price for ${r.size}` }}
-                              onChange={e => updateSizeRow(r.size, 'offerprice', e.target.value)} sx={{ width: 100 }} />
-                          </TableCell>
-                          <TableCell>
-                            <TextField size="small" value={r.sku} disabled={busy} placeholder="optional"
-                              inputProps={{ maxLength: 60, 'aria-label': `SKU for ${r.size}` }}
-                              onChange={e => updateSizeRow(r.size, 'sku', e.target.value)} sx={{ width: 130 }} />
-                          </TableCell>
-                          <TableCell>
-                            <IconButton size="small" color="error" disabled={busy} aria-label={`Remove ${r.size}`} onClick={() => removeSizeRow(r.size)}>✕</IconButton>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
-            </Stack>
-          </Paper>
+          <SizeMatrixSection
+            colorLabel={values.color}
+            sizeRows={sizeRows}
+            selectedSizes={selectedSizes}
+            existingSizes={existingSizes}
+            customSize={customSize}
+            setCustomSize={setCustomSize}
+            quickFill={quickFill}
+            setQuickFill={setQuickFill}
+            onApplyQuickFill={applyQuickFill}
+            onToggleSize={toggleSize}
+            onAddCustomSize={addCustomSize}
+            onUpdateRow={updateSizeRow}
+            onRemoveRow={removeSizeRow}
+            variantError={variantError}
+            busy={busy}
+          />
         )}
 
         {useMatrix && <Divider />}
-        <Typography variant="body2">{row ? 'Replace images (optional)' : 'Product images'} · {variant ? '1–10 images' : '1 image'}, up to 5 MB each</Typography>
-        <input key={fileKey} aria-label="Product images" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.gif" multiple={variant} disabled={busy} onChange={event => { setFiles(Array.from(event.target.files || [])); setErrors(previous => ({ ...previous, icon: '' })); }} />
+        <Typography variant="body2">
+          {row ? 'Replace images (optional)' : 'Product images'} · {(variant || createWithVariants) ? '1–10 images (first image is product cover)' : '1 image'}, up to 5 MB each
+        </Typography>
+        <input key={fileKey} aria-label="Product images" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.gif" multiple={variant || createWithVariants} disabled={busy} onChange={event => { setFiles(Array.from(event.target.files || [])); setErrors(previous => ({ ...previous, icon: '' })); }} />
         {errors.icon && <Alert severity="error">{errors.icon}</Alert>}
         <Stack direction="row" gap={1} flexWrap="wrap">
           {(files.length ? previews : (row?.icon || '').split(',').filter(Boolean).map(imageUrl)).map((url, index) => (
@@ -333,9 +584,19 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
           ))}
         </Stack>
         <Stack direction="row" gap={1} flexWrap="wrap">
-          <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Saving…' : row ? 'Save details' : useMatrix ? `Create ${sizeRows.length || ''} variant${sizeRows.length === 1 ? '' : 's'}`.replace('  ', ' ') : 'Create ' + (variant ? 'variant' : 'product')}</Button>
+          <Button type="submit" variant="contained" disabled={busy}>
+            {busy
+              ? 'Saving…'
+              : row
+                ? 'Save details'
+                : !variant && createWithVariants
+                  ? `Create Product & ${sizeRows.length || ''} Variant${sizeRows.length === 1 ? '' : 's'}`.replace('  ', ' ')
+                  : useMatrix
+                    ? `Create ${sizeRows.length || ''} variant${sizeRows.length === 1 ? '' : 's'}`.replace('  ', ' ')
+                    : 'Create ' + (variant ? 'variant' : 'product')}
+          </Button>
           {row && <Button disabled={busy || !files.length} onClick={saveImages}>Replace images</Button>}
-          <Button disabled={busy} onClick={() => { setValues(initial()); setFiles([]); setErrors({}); setMessage(''); setFileKey(key => key + 1); setSizeRows([]); setCustomSize(''); setVariantError(''); }}>Reset</Button>
+          <Button disabled={busy} onClick={() => { setCreatedProductId(''); setVariantNameEdited(false); setValues(initial()); setFiles([]); setErrors({}); setMessage(''); setFileKey(key => key + 1); setSizeRows([]); setCustomSize(''); setQuickFill({ qty: '', price: '', offerprice: '0' }); setVariantError(''); }}>Reset</Button>
           {onCancel && <Button disabled={busy} onClick={onCancel}>Close</Button>}
         </Stack>
       </Stack>

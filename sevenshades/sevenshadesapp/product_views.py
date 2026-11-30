@@ -22,8 +22,13 @@ def save_product(request, instance=None, image_only=False):
     serializer = ProductSerializer(instance, data={key: (raw_icon if key == 'icon' else request.data.get(key)) for key in fields}, partial=image_only or instance is not None)
     if not serializer.is_valid():
         return JsonResponse({'status':False,'message':'Check the product fields.','errors':serializer.errors},status=400)
-    serializer.save()
-    return JsonResponse({'status':True,'message':'Product saved successfully.'})
+    saved = serializer.save()
+    return JsonResponse({
+        'status': True,
+        'message': 'Product saved successfully.',
+        'id': saved.pk,
+        'product': ProductGetSerializer(saved).data,
+    })
 
 @api_view(['POST'])
 def Product_Submit(request):
