@@ -34,6 +34,7 @@ export default function Home(props) {
     const [loadError, setLoadError] = useState(false);
     const [reload, setReload] = useState(0);
     const [listSubCategory, setSubCategoryList] = useState([]);
+    const [exploreCategories, setExploreCategories] = useState([]);
     const [listMainCategory, setMainCategoryList] = useState([]);
     const [menProducts, setMenProducts] = useState([]);
     const [womenProducts, setWomenProducts] = useState([]);
@@ -69,9 +70,11 @@ export default function Home(props) {
     const fetchAllSubCategoryList = useCallback(async () => {
         const result = await catalogData('user_subcategory_list');
         if (result && result.status) {
-            setSubCategoryList(result.data || []);
+            const rows = result.data || [];
+            setSubCategoryList(rows);
+            setExploreCategories(rows);
         } else {
-            setSubCategoryList([]); setLoadError(true);
+            setSubCategoryList([]); setExploreCategories([]); setLoadError(true);
         }
     }, []);
 
@@ -106,7 +109,9 @@ export default function Home(props) {
         const boot = await catalogData('user_home_bootstrap');
         if (boot && boot.status && Array.isArray(boot.maincategories)) {
             applyBanners(boot.banners || []);
-            setSubCategoryList(boot.subcategories || []);
+            const subs = boot.subcategories || [];
+            setSubCategoryList(subs);
+            setExploreCategories(Array.isArray(boot.explore_categories) ? boot.explore_categories : subs);
             const categories = boot.maincategories || [];
             setMainCategoryList(categories);
             setMenCategory(categories.find(c => (c.maincategoryname || '').toLowerCase() === 'men') || null);
@@ -244,7 +249,7 @@ export default function Home(props) {
                 </section>
 
                 {/* Subcategories Strip */}
-                {listSubCategory.length > 0 && (
+                {exploreCategories.length > 0 && (
                     <section style={{ width: '100%', maxWidth: 1360, marginTop: sm_matches ? 28 : 40, padding: '0 16px', boxSizing: 'border-box' }}>
                         <div style={{ marginBottom: 16, textAlign: 'left' }}>
                             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1px', color: '#64748b' }}>
@@ -254,7 +259,7 @@ export default function Home(props) {
                                 Explore by Category
                             </h2>
                         </div>
-                        <SubcategoryComponent data={listSubCategory} onItemClick={handleSubCategoryClick} />
+                        <SubcategoryComponent data={exploreCategories} onItemClick={handleSubCategoryClick} />
                     </section>
                 )}
 

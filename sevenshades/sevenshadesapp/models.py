@@ -607,6 +607,22 @@ class CategoryShowcaseItem(models.Model):
         return f"{self.maincategoryid_id} -> {self.product_id} (#{self.order_index})"
 
 
+class ExploreCategoryItem(models.Model):
+    """Admin-curated category card slot for homepage 'Explore by Category' carousel."""
+    subcategory = models.ForeignKey(MySubCategory, on_delete=models.CASCADE, related_name='explore_entries')
+    selected_image = models.TextField(blank=True, default='')
+    custom_title = models.CharField(max_length=70, blank=True, default='')
+    order_index = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['order_index', 'id']
+
+    def __str__(self):
+        return f"Explore #{self.order_index} -> {self.subcategory_id}"
+
+
 class StoredMediaFile(models.Model):
     """Persistent database copy of uploaded media so files survive ephemeral container restarts."""
     path = models.CharField(max_length=500, unique=True, db_index=True)

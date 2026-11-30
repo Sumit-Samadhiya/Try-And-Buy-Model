@@ -63,3 +63,51 @@ test('admin can pick product and choose second image instead of first for Shop f
     })
   );
 });
+
+test('admin can manage Explore by Category order, cover image, and title', async () => {
+  getData.mockImplementation((endpoint) => {
+    if (endpoint === 'admin_explore_get') {
+      return Promise.resolve({
+        status: true,
+        items: [],
+        subcategories: [
+          {
+            id: 17,
+            subcategoryname: "Women's Co-ord Sets",
+            maincategoryname: 'Women',
+            icon: 'static/sub_default.jpg',
+            images: ['static/sub_default.jpg', 'static/sub_product_cover.jpg'],
+          },
+        ],
+      });
+    }
+    return Promise.resolve({ status: true, maincategoryid: 4, maincategoryname: 'Women', items: [], products: [] });
+  });
+  postData.mockResolvedValue({ status: true, message: 'Updated Explore by Category (1 item).' });
+
+  render(<ShowcaseManager categories={categories} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Explore by Category' }));
+
+  await waitFor(() => expect(getData).toHaveBeenCalledWith('admin_explore_get'));
+  const catSelect = screen.getByRole('combobox', { name: 'Select Category (Slot 1)' });
+  await waitFor(() => expect(catSelect).not.toHaveAttribute('aria-disabled', 'true'));
+  fireEvent.mouseDown(catSelect);
+  fireEvent.click(await screen.findByRole('option', { name: /Women's Co-ord Sets/i }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Select category image 2 for slot 1' }));
+  fireEvent.change(screen.getAllByLabelText('Display title (optional)')[0], { target: { value: 'Trending Co-ords' } });
+
+  fireEvent.click(screen.getByRole('button', { name: /Save Explore by Category/i }));
+
+  await waitFor(() =>
+    expect(postData).toHaveBeenCalledWith('admin_explore_save', {
+      items: [
+        {
+          subcategory_id: 17,
+          selected_image: 'static/sub_product_cover.jpg',
+          custom_title: 'Trending Co-ords',
+        },
+      ],
+    })
+  );
+});

@@ -7,6 +7,7 @@ from sevenshadesapp.models import (
     Banner,
     Brands,
     CategoryShowcaseItem,
+    ExploreCategoryItem,
     MainCategory,
     MySubCategory,
     Product,
@@ -169,3 +170,48 @@ class ShowcaseAndBootstrapTests(TestCase):
         self.assertEqual(res.status_code, 200)
         prod1_cards = [c for c in res.json()['data'] if c['id'] == self.prod1.id]
         self.assertEqual({c['color'] for c in prod1_cards}, {'Green', 'Pink'})
+
+    def test_admin_can_curate_and_clear_explore_by_category_section(self):
+        extra_sub = MySubCategory.objects.create(maincategoryid=self.women, subcategoryname='Co-ord Sets', icon='static/coord.jpg')
+        get_res = self.client.get('/api/admin_explore_get')
+        self.assertEqual(get_res.status_code, 200)
+        subs = get_res.json()['subcategories']
+        kurti_entry = next(s for s in subs if s['id'] == self.kurti_sub.id)
+        self.assertIn('static/p1_second_lifestyle.jpg', kurti_entry['images'])
+
+        token = self.client.get('/api/auth_csrf').json()['csrfToken']
+        save_res = self.client.post(
+            '/api/admin_explore_save',
+            {
+                'items': [
+                    {
+                        'subcategory_id': extra_sub.id,
+                        'selected_image': 'static/coord_custom.jpg',
+                        'custom_title': 'Summer Co-ords',
+                    },
+                    {
+                        'subcategory_id': self.kurti_sub.id,
+                        'selected_image': 'static/p1_second_lifestyle.jpg',
+                        'custom_title': '',
+                    },
+                ],
+            },
+            format='json',
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(save_res.status_code, 200)
+        self.assertEqual(ExploreCategoryItem.objects.count(), 2)
+
+        boot = self.client.get('/api/user_home_bootstrap')
+        self.assertEqual(boot.status_code, 200)
+        explore = boot.json()['explore_categories']
+        self.assertEqual([e['id'] for e in explore], [extra_sub.id, self.kurti_sub.id])
+        self.assertEqual(explore[0]['subcategoryname'], 'Summer Co-ords')
+        self.assertEqual(explore[0]['icon'], 'static/coord_custom.jpg')
+        self.assertEqual(explore[1]['icon'], 'static/p1_second_lifestyle.jpg')
+
+        # Clearing Explore by Category hides it without falling back to all subcategories
+        clear_res = self.client.post('/api/admin_explore_save', {'items': []}, format='json', HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(clear_res.status_code, 200)
+        boot_after = self.client.get('/api/user_home_bootstrap').json()
+        self.assertEqual(boot_after['explore_categories'], [])

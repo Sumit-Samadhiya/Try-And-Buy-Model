@@ -9,7 +9,7 @@ from django.core.files.storage import default_storage
 from django.http import JsonResponse
 from django.utils import timezone
 from rest_framework.decorators import api_view
-from .models import TryOrder, FinalOrder, SignUp, DeliveryRider, Product, ProductDetails, SupportTicket, DeliveryZone, ExcludedArea, BudgetDeal, MainCategory, MySubCategory, CategoryShowcaseItem
+from .models import TryOrder, FinalOrder, SignUp, DeliveryRider, Product, ProductDetails, SupportTicket, DeliveryZone, ExcludedArea, BudgetDeal, MainCategory, MySubCategory, CategoryShowcaseItem, ExploreCategoryItem
 
 from .security import failure
 
@@ -869,3 +869,114 @@ def Admin_Showcase_Save(request):
     except Exception as e:
         logger.exception('Admin_Showcase_Save error: %s', e)
         return failure('Failed to save showcase configuration.', 500)
+
+
+@api_view(['GET'])
+def Admin_Explore_Get(request):
+    """Return curated homepage 'Explore by Category' slots and selectable images per subcategory."""
+    try:
+        subcategories = list(MySubCategory.objects.select_related('maincategoryid').all().order_by('id'))
+        products = list(Product.objects.prefetch_related('productdetails_set').all().order_by('-id'))
+        images_by_sub = {}
+        for sub in subcategories:
+            imgs = []
+            sub_icon = str(sub.icon or '').strip()
+            if sub_icon:
+                imgs.append(sub_icon)
+            images_by_sub[sub.id] = imgs
+        for prod in products:
+            bucket = images_by_sub.setdefault(prod.subcategoryid_id, [])
+            for img in _collect_product_gallery_images(prod, prod.productdetails_set.all().order_by('id')):
+                if img not in bucket:
+                    bucket.append(img)
+
+        sub_data = [{
+            'id': sub.id,
+            'subcategoryname': sub.subcategoryname,
+            'maincategoryname': sub.maincategoryid.maincategoryname if sub.maincategoryid else '',
+            'icon': str(sub.icon or '').strip(),
+            'images': images_by_sub.get(sub.id, []),
+        } for sub in subcategories]
+
+        rows = ExploreCategoryItem.objects.filter(is_active=True).select_related('subcategory').order_by('order_index', 'id')
+        items = [{
+            'id': row.id,
+            'subcategory_id': row.subcategory_id,
+            'selected_image': row.selected_image,
+            'custom_title': row.custom_title,
+            'order_index': row.order_index,
+        } for row in rows]
+
+        return JsonResponse({'status': True, 'items': items, 'subcategories': sub_data})
+    except Exception as e:
+        logger.exception('Admin_Explore_Get error: %s', e)
+        return failure('Unable to load Explore by Category configuration.', 500)
+
+
+@api_view(['POST'])
+@transaction.atomic
+def Admin_Explore_Save(request):
+    """Save curated subcategory slots for homepage 'Explore by Category'."""
+    try:
+        raw_items = request.data.get('items', [])
+        if isinstance(raw_items, str):
+            import json
+            try:
+                raw_items = json.loads(raw_items)
+            except (ValueError, TypeError):
+                return failure('Invalid explore category items payload.', 400)
+        if not isinstance(raw_items, list):
+            return failure('Explore category items must be a list.', 400)
+        if len(raw_items) > 12:
+            return failure('You can feature at most 12 categories in Explore by Category.', 400)
+
+        ExploreCategoryItem.objects.all().delete()
+
+        created = []
+        for idx, entry in enumerate(raw_items):
+            if not isinstance(entry, dict) or not entry.get('subcategory_id'):
+                continue
+            sub = MySubCategory.objects.filter(id=entry.get('subcategory_id')).first()
+            if not sub:
+                return failure('Selected subcategory does not exist.', 400)
+            selected_image = str(entry.get('selected_image') or '').strip()
+            custom_title = str(entry.get('custom_title') or '').strip()[:70]
+            row = ExploreCategoryItem.objects.create(
+                subcategory=sub,
+                selected_image=selected_image,
+                custom_title=custom_title,
+                order_index=idx,
+                is_active=True,
+            )
+            created.append(row.id)
+
+        cache.delete('user_home_bootstrap_v1')
+        return JsonResponse({
+            'status': True,
+            'message': f'Updated Explore by Category ({len(created)} item{"s" if len(created) != 1 else ""}).',
+            'count': len(created),
+        })
+    except Exception as e:
+        logger.exception('Admin_Explore_Save error: %s', e)
+        return failure('Failed to save Explore by Category configuration.', 500)
+
+
+@api_view(['POST'])
+def Admin_Explore_Upload_Image(request):
+    """Upload and optimize a cover image directly from Showcase Manager."""
+    try:
+        upload = request.FILES.get('icon') or request.FILES.get('image')
+        if not upload:
+            return failure('Please select an image file to upload.', 400)
+        from django.core.files.base import ContentFile
+        from .upload_security import validate_uploaded_image, sanitize_filename, optimize_uploaded_image
+        errors = validate_uploaded_image(upload)
+        if errors:
+            return failure(errors[0], 400)
+        safe_name = sanitize_filename(upload.name, fallback_ext='.webp')
+        opt_bytes = optimize_uploaded_image(upload, max_dimension=1200, quality=82)
+        saved_path = default_storage.save('static/' + safe_name, ContentFile(opt_bytes))
+        return JsonResponse({'status': True, 'path': saved_path})
+    except Exception as e:
+        logger.exception('Admin_Explore_Upload_Image error: %s', e)
+        return failure('Failed to upload cover image.', 500)

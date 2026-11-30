@@ -5,7 +5,7 @@ from django.shortcuts import render
 from django.http.response import JsonResponse
 from rest_framework.parsers import JSONParser
 from rest_framework import status
-from sevenshadesapp.models import MainCategory,MySubCategory,Brands,Product,Banner,ProductDetails,BudgetDeal,CategoryShowcaseItem
+from sevenshadesapp.models import MainCategory,MySubCategory,Brands,Product,Banner,ProductDetails,BudgetDeal,CategoryShowcaseItem,ExploreCategoryItem
 from sevenshadesapp.serializer import MainCategorySerializer,MySubCategorySerializer,MySubCategoryGetSerializer,BrandsSerializer,ProductGetSerializer,BannerSerializer,ProductDetailsGetSerializer
 from rest_framework.decorators import api_view
 
@@ -478,6 +478,28 @@ def User_Budget_Bazaar_List(request):
         return JsonResponse({'data': [], 'status': False}, safe=False)
 
 
+def _get_curated_explore_categories():
+    """Return ONLY admin-curated subcategories for homepage 'Explore by Category'."""
+    rows = (
+        ExploreCategoryItem.objects.filter(is_active=True)
+        .select_related('subcategory', 'subcategory__maincategoryid')
+        .order_by('order_index', 'id')
+    )
+    items = []
+    for row in rows:
+        sub = row.subcategory
+        if not sub:
+            continue
+        items.append({
+            'id': sub.id,
+            'subcategoryname': row.custom_title or sub.subcategoryname,
+            'icon': row.selected_image or str(sub.icon or ''),
+            'maincategoryid': sub.maincategoryid_id,
+            'categoryname': sub.maincategoryid.maincategoryname if sub.maincategoryid else '',
+        })
+    return items
+
+
 @api_view(['GET'])
 def User_Home_Bootstrap(request):
     """Single cached payload for homepage banners, categories, showcase collections, and deals."""
@@ -489,6 +511,7 @@ def User_Home_Bootstrap(request):
         banners = BannerSerializer(Banner.objects.all(), many=True).data
         subcategories = MySubCategorySerializer(MySubCategory.objects.all(), many=True).data
         maincategories = MainCategorySerializer(MainCategory.objects.all(), many=True).data
+        explore_categories = _get_curated_explore_categories()
 
         men_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'men'), None)
         women_cat = next((c for c in maincategories if (c.get('maincategoryname') or '').lower() == 'women'), None)
@@ -501,6 +524,7 @@ def User_Home_Bootstrap(request):
             'status': True,
             'banners': banners,
             'subcategories': subcategories,
+            'explore_categories': explore_categories,
             'maincategories': maincategories,
             'men_products': men_products,
             'women_products': women_products,
