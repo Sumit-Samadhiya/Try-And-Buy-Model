@@ -51,7 +51,7 @@ DANGEROUS_EXTENSIONS = {
 # Content patterns indicative of active scripts / polyglot payloads inside images
 DANGEROUS_CONTENT_PATTERNS = [
     re.compile(rb'<\?php', re.IGNORECASE),
-    re.compile(rb'<\?=', re.IGNORECASE),
+    re.compile(rb'<\?=\s*[\w$\'"(]', re.IGNORECASE),
     re.compile(rb'<script', re.IGNORECASE),
     re.compile(rb'<\/script>', re.IGNORECASE),
     re.compile(rb'<html', re.IGNORECASE),
@@ -63,6 +63,107 @@ DANGEROUS_CONTENT_PATTERNS = [
     re.compile(rb'onload\s*=', re.IGNORECASE),
     re.compile(rb'onerror\s*=', re.IGNORECASE),
 ]
+
+# Active script patterns still enforced inside benign SVG-bearing C2PA/Content Credentials chunks.
+ACTIVE_SCRIPT_PATTERNS = [p for p in DANGEROUS_CONTENT_PATTERNS if p.pattern != rb'<svg']
+CONTENT_CREDENTIAL_PNG_CHUNKS = (b'caBX', b'jumb', b'wbid')
+
+
+def _scan_png_non_pixel_regions(raw: bytes) -> tuple[bytes, bytes]:
+    """Return (strict_bytes, credential_bytes) for PNG, skipping compressed IDAT pixel streams."""
+    if not raw.startswith(b'\x89PNG\r\n\x1a\n'):
+        return raw[:65536], b''
+    strict_parts = []
+    cred_parts = []
+    pos = 8
+    total = len(raw)
+    saw_iend = False
+    while pos + 8 <= total:
+        length = int.from_bytes(raw[pos:pos + 4], 'big')
+        chunk_type = raw[pos + 4:pos + 8]
+        data_start = pos + 8
+        data_end = data_start + length
+        next_pos = data_end + 4  # include 4-byte CRC
+        if data_end > total or next_pos > total:
+            strict_parts.append(raw[pos:])
+            break
+        if chunk_type in CONTENT_CREDENTIAL_PNG_CHUNKS:
+            cred_parts.append(raw[data_start:data_end])
+        elif chunk_type != b'IDAT':
+            strict_parts.append(raw[data_start:data_end])
+        pos = next_pos
+        if chunk_type == b'IEND':
+            saw_iend = True
+            if pos < total:
+                strict_parts.append(raw[pos:])
+            break
+    if not saw_iend and pos < total:
+        strict_parts.append(raw[pos:])
+    return b'\n'.join(strict_parts), b'\n'.join(cred_parts)
+
+
+def _scan_jpeg_non_pixel_regions(raw: bytes) -> bytes:
+    """Return JPEG header/metadata segments and post-EOI trailing bytes, skipping compressed scan data."""
+    if not raw.startswith(b'\xff\xd8'):
+        return raw[:65536]
+    parts = []
+    pos = 2
+    total = len(raw)
+    while pos < total:
+        if raw[pos] != 0xFF:
+            parts.append(raw[pos:])
+            break
+        while pos < total and raw[pos] == 0xFF:
+            pos += 1
+        if pos >= total:
+            break
+        marker = raw[pos]
+        pos += 1
+        if marker in (0x00, 0x01) or (0xD0 <= marker <= 0xD7):
+            continue
+        if marker == 0xD9:  # EOI
+            if pos < total:
+                parts.append(raw[pos:])
+            break
+        if pos + 2 > total:
+            parts.append(raw[pos:])
+            break
+        seg_len = int.from_bytes(raw[pos:pos + 2], 'big')
+        seg_end = pos + seg_len
+        if seg_len < 2 or seg_end > total:
+            parts.append(raw[pos:])
+            break
+        if marker == 0xDA:  # SOS: skip entropy-coded scan until EOI (FF D9)
+            eoi = raw.find(b'\xff\xd9', seg_end)
+            if eoi != -1 and eoi + 2 < total:
+                parts.append(raw[eoi + 2:])
+            break
+        parts.append(raw[pos + 2:seg_end])
+        pos = seg_end
+    return b'\n'.join(parts)
+
+
+def _scan_webp_non_pixel_regions(raw: bytes) -> bytes:
+    """Return WebP metadata chunks and trailing bytes, skipping VP8/VP8L/ALPH pixel streams."""
+    if len(raw) < 12 or not (raw.startswith(b'RIFF') and raw[8:12] == b'WEBP'):
+        return raw[:65536]
+    parts = []
+    riff_end = min(len(raw), 8 + int.from_bytes(raw[4:8], 'little'))
+    pos = 12
+    while pos + 8 <= riff_end:
+        fourcc = raw[pos:pos + 4]
+        chunk_len = int.from_bytes(raw[pos + 4:pos + 8], 'little')
+        data_start = pos + 8
+        data_end = data_start + chunk_len
+        if data_end > riff_end:
+            parts.append(raw[pos:])
+            break
+        if fourcc not in (b'VP8 ', b'VP8L', b'ALPH'):
+            parts.append(raw[data_start:data_end])
+        pos = data_end + (chunk_len & 1)
+    if riff_end < len(raw):
+        parts.append(raw[riff_end:])
+    return b'\n'.join(parts)
 
 
 def detect_image_format_from_magic_bytes(header: bytes) -> str | None:
@@ -175,17 +276,24 @@ def validate_uploaded_image(upload) -> list[str]:
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError) as exc:
             return ['Upload a valid JPG, PNG, or WebP image.']
 
-        # 6. Malicious script and markup scanning
+        # 6. Malicious script and markup scanning (metadata chunks & trailing bytes, avoiding random pixel entropy)
         upload.seek(0)
-        # Check first 64KB (covers headers/metadata) and tail (covers appended payloads)
-        sample = upload.read(65536)
-        if size > 65536:
-            upload.seek(max(0, size - 4096))
-            sample += upload.read(4096)
+        raw = upload.read()
+        wbid_bytes = b''
+        if magic_format == 'PNG':
+            strict_bytes, wbid_bytes = _scan_png_non_pixel_regions(raw)
+        elif magic_format == 'JPEG':
+            strict_bytes = _scan_jpeg_non_pixel_regions(raw)
+        else:
+            strict_bytes = _scan_webp_non_pixel_regions(raw)
 
         for pattern in DANGEROUS_CONTENT_PATTERNS:
-            if pattern.search(sample):
+            if pattern.search(strict_bytes):
                 return ['Uploaded file contains disallowed script or markup content.']
+        if wbid_bytes:
+            for pattern in ACTIVE_SCRIPT_PATTERNS:
+                if pattern.search(wbid_bytes):
+                    return ['Uploaded file contains disallowed script or markup content.']
 
     finally:
         upload.seek(0)

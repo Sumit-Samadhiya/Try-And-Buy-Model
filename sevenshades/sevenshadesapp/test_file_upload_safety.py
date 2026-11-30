@@ -144,3 +144,48 @@ class FileUploadSafetyTests(TestCase):
         req2 = factory.get('/media/config.ini')
         response2 = secure_media_serve(req2, 'config.ini')
         self.assertEqual(response2.status_code, 403)
+
+    def _insert_png_chunk(self, png_bytes: bytes, chunk_type: bytes, data: bytes) -> bytes:
+        import zlib
+        chunk = len(data).to_bytes(4, 'big') + chunk_type + data + zlib.crc32(chunk_type + data).to_bytes(4, 'big')
+        # Insert right after IHDR (8-byte sig + 25-byte IHDR)
+        return png_bytes[:33] + chunk + png_bytes[33:]
+
+    def test_png_wbid_svg_badge_accepted_while_active_script_in_wbid_rejected(self):
+        base = BytesIO()
+        Image.new('RGB', (16, 16), 'white').save(base, format='PNG')
+        raw = base.getvalue()
+
+        benign_wbid = b'image/svg+xml\x00\x00\x00\t<svg width="716" height="90"></svg>'
+        safe_png = SimpleUploadedFile('gemini.png', self._insert_png_chunk(raw, b'caBX', benign_wbid), content_type='image/png')
+        self.assertEqual(validate_uploaded_image(safe_png), [])
+
+        evil_wbid = b'image/svg+xml\x00<svg onload="alert(1)"><script>alert(1)</script></svg>'
+        bad_png = SimpleUploadedFile('evil.png', self._insert_png_chunk(raw, b'caBX', evil_wbid), content_type='image/png')
+        errors = validate_uploaded_image(bad_png)
+        self.assertTrue(any('disallowed script' in e.lower() for e in errors))
+
+    def test_png_text_chunk_polyglot_and_php_short_echo_rejected(self):
+        base = BytesIO()
+        Image.new('RGB', (16, 16), 'white').save(base, format='PNG')
+        raw = base.getvalue()
+
+        bad_text = self._insert_png_chunk(raw, b'tEXt', b'Comment\x00<script>alert(1)</script>')
+        errors = validate_uploaded_image(SimpleUploadedFile('meta.png', bad_text, content_type='image/png'))
+        self.assertTrue(any('disallowed script' in e.lower() for e in errors))
+
+        short_echo = self.make_image_file('echo.jpg', 'JPEG', extra_bytes=b'<?= $x ?>', content_type='image/jpeg')
+        errors2 = validate_uploaded_image(short_echo)
+        self.assertTrue(any('disallowed script' in e.lower() for e in errors2))
+
+    def test_compressed_idat_bytes_containing_three_byte_sequence_accepted(self):
+        import zlib
+        # Craft an IDAT-like sequence inside a real PNG? Even simpler: verify _scan_png_non_pixel_regions skips IDAT.
+        from sevenshadesapp.upload_security import _scan_png_non_pixel_regions
+        base = BytesIO()
+        Image.new('RGB', (16, 16), 'blue').save(base, format='PNG')
+        fake_idat_data = b'\x8f\x8f\x8f<?=\xf2\xfc'
+        png_with_idat = self._insert_png_chunk(base.getvalue(), b'IDAT', fake_idat_data)
+        strict_bytes, wbid_bytes = _scan_png_non_pixel_regions(png_with_idat)
+        self.assertNotIn(b'<?=', strict_bytes)
+        self.assertEqual(wbid_bytes, b'')
