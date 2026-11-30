@@ -1,6 +1,6 @@
 import { Alert, Snackbar, Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField } from '@mui/material';
 import { drapeyFeedback } from '../../services/drapeyFeedback';
-import imageUrl from '../../services/imageUrl';
+import { responsiveImage, preloadResponsiveImage } from '../../services/imageUrl';
 import { trackAddToCart, trackRemoveFromCart } from '../../services/analytics';
 import React, { useState, createRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -248,6 +248,11 @@ export default function ProductDetailsComponent(props) {
         }
     };
 
+    React.useEffect(() => {
+        const nextImg = items?.[activeImgIndex + 1];
+        if (nextImg) preloadResponsiveImage(nextImg, '(max-width: 960px) 92vw, 560px');
+    }, [items, activeImgIndex]);
+
     const show = () => {
         return items.map((item, itemIndex) => (
             <div
@@ -256,7 +261,15 @@ export default function ProductDetailsComponent(props) {
                 className={`pdp-thumbnail-item ${activeImgIndex === itemIndex ? 'active' : ''}`}
                 title={`View image ${itemIndex + 1}`}
             >
-                <img src={imageUrl(item)} alt="" className="pdp-thumbnail-img" loading="lazy" decoding="async" />
+                <img
+                    width={72}
+                    height={90}
+                    {...responsiveImage(item, '96px', false, [320])}
+                    alt=""
+                    className="pdp-thumbnail-img"
+                    loading={itemIndex < 4 ? 'eager' : 'lazy'}
+                    decoding="async"
+                />
             </div>
         ));
     };
@@ -264,7 +277,16 @@ export default function ProductDetailsComponent(props) {
     const productde = () => {
         return items.map((item, itemIndex) => (
             <div key={item + '-' + itemIndex} style={{ width: '100%', height: '100%', outline: 'none' }}>
-                <img src={imageUrl(item)} alt={product.productid?.productname || 'Product'} className="pdp-main-image" loading={itemIndex === 0 ? "eager" : "lazy"} decoding="async" />
+                <img
+                    width={720}
+                    height={900}
+                    {...responsiveImage(item, '(max-width: 960px) 92vw, 560px')}
+                    alt={product.productid?.productname || 'Product'}
+                    className="pdp-main-image"
+                    loading={itemIndex === 0 ? 'eager' : 'lazy'}
+                    fetchPriority={itemIndex === 0 ? 'high' : 'low'}
+                    decoding="async"
+                />
             </div>
         ));
     };
@@ -392,7 +414,9 @@ export default function ProductDetailsComponent(props) {
                                         >
                                             {previewImg ? (
                                                 <img
-                                                    src={imageUrl(previewImg)}
+                                                    width={24}
+                                                    height={24}
+                                                    {...responsiveImage(previewImg, '48px', false, [320])}
                                                     alt={colorName}
                                                     loading="lazy"
                                                     decoding="async"

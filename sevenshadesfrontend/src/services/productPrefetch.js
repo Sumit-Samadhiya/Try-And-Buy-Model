@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { prefetchCatalog } from './FetchDjangoApiServices';
 import { queryClient } from './queryClient';
-import { responsiveImage } from './imageUrl';
+import { preloadResponsiveImage } from './imageUrl';
+
 const inFlight = new Set();
 let active = 0;
 const canPrefetch = () => !navigator.connection?.saveData && !/2g/.test(navigator.connection?.effectiveType || '');
+
 export async function prefetchProduct(item) {
   const id = Number(item?.id);
   if (!Number.isSafeInteger(id) || id <= 0 || !canPrefetch() || inFlight.has(id) || active >= 2) return;
@@ -13,12 +15,20 @@ export async function prefetchProduct(item) {
     // Route code and public variant data are shared with the eventual navigation.
     await Promise.all([import('../userinterface/screens/ProductDetailsPage'), prefetchCatalog('user_productsdetails_by_id', { productid: id })]);
     const result = queryClient.getQueryData(['catalog', 'user_productsdetails_by_id', { productid: id }]);
-    const photo = result?.data?.[0]?.icon;
-    if (photo) { const image = new Image(); const props = responsiveImage(photo, '(max-width: 600px) 100vw, 50vw');
-      image.decoding = 'async'; image.sizes = props.sizes || ''; if (props.srcSet) image.srcset = props.srcSet; image.src = props.src; }
+    const variants = result?.data || [];
+    const targetColor = String(item?.color || '').trim().toLowerCase();
+    const matched = (targetColor && variants.find(v => String(v.color || '').trim().toLowerCase() === targetColor)) || variants[0];
+    const gallery = String(matched?.icon || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (gallery[0]) {
+      preloadResponsiveImage(gallery[0], '(max-width: 960px) 92vw, 560px');
+    }
+    if (gallery[1]) {
+      preloadResponsiveImage(gallery[1], '96px', false, [320]);
+    }
   } catch (_) { /* Prediction is optional, never block a click. */ }
   finally { active -= 1; inFlight.delete(id); }
 }
+
 // On touch screens, warm only three cards per mounted grid after they dwell in view.
 export function useProductPrefetch(items) {
   const root = useRef(null);

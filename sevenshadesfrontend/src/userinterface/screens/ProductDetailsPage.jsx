@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from "react-router-dom"
 import { catalogData } from "../../services/FetchDjangoApiServices"
+import { preloadResponsiveImage } from "../../services/imageUrl"
 import { useCallback, useEffect, useState } from "react"
 import { trackProductView } from "../../services/analytics"
 import ProductDetailsComponent from "../components/ProductDetailsComponent"
@@ -45,6 +46,12 @@ export default function ProductDetailsPage(props){
     useEffect(() => {
         fetchAllProducts()
     }, [fetchAllProducts, pageRefresh])
+
+    useEffect(() => {
+        if (location.state?.previewImage) {
+            preloadResponsiveImage(location.state.previewImage, '(max-width: 960px) 92vw, 560px');
+        }
+    }, [location.state?.previewImage]);
 
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: 'smooth' })

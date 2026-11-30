@@ -12,7 +12,12 @@ export default function ProductByCategory(props) {
         if (item.id) queryParams.set('productid', item.id);
         if (item.color) queryParams.set('color', item.color);
         navigate(`/productdetailspage?${queryParams.toString()}`, {
-            state: { productid: item.id, color: item.color, size: item.available_sizes?.[0] || '' }
+            state: {
+                productid: item.id,
+                color: item.color,
+                size: item.available_sizes?.[0] || '',
+                previewImage: item.showcase_image || item.icon || '',
+            }
         });
     };
 

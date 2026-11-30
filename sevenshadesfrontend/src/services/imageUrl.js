@@ -22,7 +22,7 @@ const appendMediaResize = (url, width) => {
   return `${url}${separator}w=${width}&format=webp`;
 };
 
-export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', hero = false) => {
+export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', hero = false, customWidths = null) => {
   const raw = String(value || '').trim();
   if (!raw) return { src: PLACEHOLDER_IMAGE };
 
@@ -30,11 +30,14 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
   const first = /^https?:\/\//i.test(raw) ? raw : raw.split(',')[0].trim();
   if (!first) return { src: PLACEHOLDER_IMAGE };
 
+  const defaultWidths = hero ? [640, 960, 1280, 1600] : [480, 640, 960];
+  const widths = Array.isArray(customWidths) && customWidths.length ? customWidths : defaultWidths;
+  const preferredWidth = hero ? (widths.includes(1280) ? 1280 : widths[widths.length - 1]) : (widths.includes(640) ? 640 : widths[0]);
+
   if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(first) && !/\/s--/.test(first)) {
-    const widths = hero ? [640, 960, 1280, 1600] : [480, 640, 960];
     const url = width => first.replace('/image/upload/', `/image/upload/f_auto,q_auto:good,c_limit,w_${width}/`);
     return {
-      src: url(hero ? 1280 : 640),
+      src: url(preferredWidth),
       srcSet: widths.map(w => `${url(w)} ${w}w`).join(', '),
       sizes,
       onError: event => {
@@ -56,8 +59,7 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
   if (!original) return { src: PLACEHOLDER_IMAGE };
 
   if (isManagedMediaUrl(original)) {
-    const widths = hero ? [640, 960, 1280, 1600] : [480, 640, 960];
-    const primary = appendMediaResize(original, hero ? 1280 : 640);
+    const primary = appendMediaResize(original, preferredWidth);
     return {
       src: primary,
       srcSet: widths.map(w => `${appendMediaResize(original, w)} ${w}w`).join(', '),
@@ -86,6 +88,17 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
       target.src = PLACEHOLDER_IMAGE;
     },
   };
+};
+
+export const preloadResponsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', hero = false, customWidths = null) => {
+  if (typeof Image === 'undefined' || !value) return;
+  const props = responsiveImage(value, sizes, hero, customWidths);
+  if (!props.src || props.src === PLACEHOLDER_IMAGE) return;
+  const img = new Image();
+  img.decoding = 'async';
+  if (props.sizes) img.sizes = props.sizes;
+  if (props.srcSet) img.srcset = props.srcSet;
+  img.src = props.src;
 };
 
 // Dynamic media resolver: resolves all DB/relative media paths directly through the live media pipeline

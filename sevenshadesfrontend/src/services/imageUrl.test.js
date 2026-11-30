@@ -50,3 +50,9 @@ test('Cloudinary upload transformations retain comma-containing URLs and resize 
 test('empty responsiveImage falls back cleanly to local placeholder', () => {
   expect(responsiveImage('')).toEqual({ src: '/images/product-placeholder.svg' });
 });
+
+test('customWidths supports lightweight 320px WebP thumbnails and swatches', () => {
+  const thumb = responsiveImage('static/dress.webp', '96px', false, [320]);
+  expect(thumb.src).toBe('https://backend.example.com/media/static/dress.webp?w=320&format=webp');
+  expect(thumb.srcSet).toBe('https://backend.example.com/media/static/dress.webp?w=320&format=webp 320w');
+});
