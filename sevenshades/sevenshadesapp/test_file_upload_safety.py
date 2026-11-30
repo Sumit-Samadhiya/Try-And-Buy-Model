@@ -189,3 +189,30 @@ class FileUploadSafetyTests(TestCase):
         strict_bytes, wbid_bytes = _scan_png_non_pixel_regions(png_with_idat)
         self.assertNotIn(b'<?=', strict_bytes)
         self.assertEqual(wbid_bytes, b'')
+
+    def test_persistent_database_media_storage_restores_missing_disk_files(self):
+        from django.core.files.storage import default_storage
+        from sevenshadesapp.models import StoredMediaFile
+
+        img = self.make_image_file('persisted.png', 'PNG', size=(32, 32), color='green')
+        saved_path = default_storage.save('static/persisted_test.png', img)
+        self.assertTrue(StoredMediaFile.objects.filter(path=saved_path).exists())
+
+        disk_file = Path(self.media_temp.name) / saved_path
+        self.assertTrue(disk_file.is_file())
+        # Simulate an ephemeral container restart deleting local MEDIA_ROOT files
+        disk_file.unlink()
+        self.assertFalse(disk_file.is_file())
+        self.assertTrue(default_storage.exists(saved_path))
+
+        factory = APIRequestFactory()
+        request = factory.get(f'/media/{saved_path}')
+        response = secure_media_serve(request, saved_path)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cross-Origin-Resource-Policy'], 'cross-origin')
+        if hasattr(response, 'close'):
+            response.close()
+        self.assertTrue(disk_file.is_file())
+
+        default_storage.delete(saved_path)
+        self.assertFalse(StoredMediaFile.objects.filter(path=saved_path).exists())

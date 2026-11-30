@@ -364,13 +364,28 @@ from django.dispatch import receiver
 import os
 
 
-@receiver(post_delete, sender=Product)
-def cleanup_product_image_on_delete(sender, instance, **kwargs):
-    if instance.icon and hasattr(instance.icon, 'path') and os.path.isfile(instance.icon.path):
+def _delete_field_file(field_file):
+    """Remove an image file from active storage (disk and DB backup) when dereferenced."""
+    if not field_file:
+        return
+    name = getattr(field_file, 'name', '')
+    storage = getattr(field_file, 'storage', None)
+    if name and storage is not None:
         try:
-            os.remove(instance.icon.path)
+            storage.delete(name)
+            return
+        except Exception:
+            pass
+    if hasattr(field_file, 'path') and os.path.isfile(field_file.path):
+        try:
+            os.remove(field_file.path)
         except OSError:
             pass
+
+
+@receiver(post_delete, sender=Product)
+def cleanup_product_image_on_delete(sender, instance, **kwargs):
+    _delete_field_file(instance.icon)
 
 
 @receiver(pre_save, sender=Product)
@@ -380,28 +395,19 @@ def cleanup_product_image_on_update(sender, instance, **kwargs):
     try:
         old_instance = Product.objects.get(pk=instance.pk)
         if old_instance.icon and old_instance.icon != instance.icon:
-            if hasattr(old_instance.icon, 'path') and os.path.isfile(old_instance.icon.path):
-                os.remove(old_instance.icon.path)
-    except (Product.DoesNotExist, OSError):
+            _delete_field_file(old_instance.icon)
+    except Product.DoesNotExist:
         pass
 
 
 @receiver(post_delete, sender=MainCategory)
 def cleanup_category_image_on_delete(sender, instance, **kwargs):
-    if instance.icon and hasattr(instance.icon, 'path') and os.path.isfile(instance.icon.path):
-        try:
-            os.remove(instance.icon.path)
-        except OSError:
-            pass
+    _delete_field_file(instance.icon)
 
 
 @receiver(post_delete, sender=Brands)
 def cleanup_brand_image_on_delete(sender, instance, **kwargs):
-    if instance.icon and hasattr(instance.icon, 'path') and os.path.isfile(instance.icon.path):
-        try:
-            os.remove(instance.icon.path)
-        except OSError:
-            pass
+    _delete_field_file(instance.icon)
 
 
 class BudgetDeal(models.Model):
@@ -599,6 +605,18 @@ class CategoryShowcaseItem(models.Model):
 
     def __str__(self):
         return f"{self.maincategoryid_id} -> {self.product_id} (#{self.order_index})"
+
+
+class StoredMediaFile(models.Model):
+    """Persistent database copy of uploaded media so files survive ephemeral container restarts."""
+    path = models.CharField(max_length=500, unique=True, db_index=True)
+    content = models.BinaryField()
+    content_type = models.CharField(max_length=100, default='application/octet-stream')
+    byte_size = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.path} ({self.byte_size} bytes)"
 
 
 

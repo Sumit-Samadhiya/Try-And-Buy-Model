@@ -237,6 +237,14 @@ STATICFILES_DIRS = (os.path.join(BASE_DIR, 'static'),)
 # secure_media_serve restricts access to image extensions only and blocks path traversal.
 MEDIA_URL = '/media/'
 MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', str(BASE_DIR)))
+STORAGES = {
+    'default': {
+        'BACKEND': 'sevenshadesapp.media_storage.PersistentDatabaseMediaStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
 
 # Upload safety: non-executable file permissions and upload limits
 FILE_UPLOAD_PERMISSIONS = 0o644

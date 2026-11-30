@@ -387,7 +387,15 @@ def secure_media_serve(request, path: str):
         return HttpResponse('Forbidden', status=403)
 
     if not target_path.is_file():
-        raise Http404('File not found.')
+        restored_bytes = None
+        ext_candidate = target_path.suffix.lower()
+        if ext_candidate in ALLOWED_EXTENSIONS:
+            from .media_storage import restore_media_file
+            restored_bytes = restore_media_file(path, target_path)
+        if not target_path.is_file() and restored_bytes is None:
+            raise Http404('File not found.')
+    else:
+        restored_bytes = None
 
     ext = target_path.suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -403,19 +411,25 @@ def secure_media_serve(request, path: str):
     content_type = content_types.get(ext, 'application/octet-stream')
 
     wants_thumbnail = request.GET.get('thumbnail') == '1' or request.GET.get('format') == 'webp'
-    if wants_thumbnail:
-        stat = target_path.stat()
-        data = _cached_thumbnail(str(target_path), stat.st_mtime_ns, stat.st_size)
-        # The optimizer can fall back to the original on decode failure.
+    if target_path.is_file():
+        if wants_thumbnail:
+            stat = target_path.stat()
+            data = _cached_thumbnail(str(target_path), stat.st_mtime_ns, stat.st_size)
+            # The optimizer can fall back to the original on decode failure.
+            is_webp = data[:4] == b'RIFF' and data[8:12] == b'WEBP'
+            response = HttpResponse(data, content_type='image/webp' if is_webp else content_type)
+        else:
+            response = FileResponse(target_path.open('rb'), content_type=content_type)
+    else:
+        data = generate_thumbnail(BytesIO(restored_bytes)) if wants_thumbnail else restored_bytes
         is_webp = data[:4] == b'RIFF' and data[8:12] == b'WEBP'
         response = HttpResponse(data, content_type='image/webp' if is_webp else content_type)
-    else:
-        response = FileResponse(target_path.open('rb'), content_type=content_type)
     # Security headers to ensure browsers never execute uploaded files as code
     response['X-Content-Type-Options'] = 'nosniff'
     response['Content-Security-Policy'] = "default-src 'none'; sandbox"
     response['Content-Disposition'] = 'inline'
     response['X-Frame-Options'] = 'DENY'
+    response['Cross-Origin-Resource-Policy'] = 'cross-origin'
     response['Vary'] = 'Accept'
     response['Cache-Control'] = 'public, max-age=86400, stale-while-revalidate=604800'
     return response
