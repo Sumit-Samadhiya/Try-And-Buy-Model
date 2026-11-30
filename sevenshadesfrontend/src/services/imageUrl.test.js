@@ -31,3 +31,20 @@ test('Cloudinary upload transformations retain comma-containing URLs and resize 
   props.onError({currentTarget:target});
   expect(target.src).toBe(url);
 });
+
+test('uploaded backend images avoid Cloudinary fetch proxy and fall back to original then placeholder', () => {
+  const props = responsiveImage('static/missing-subcat.png');
+  expect(props.src).toBe('https://backend.example.com/media/static/missing-subcat.png?thumbnail=1');
+  expect(props.srcSet).toBeUndefined();
+  const target = { dataset: {}, src: props.src, removeAttribute: jest.fn() };
+  props.onError({ currentTarget: target });
+  expect(target.src).toBe('https://backend.example.com/media/static/missing-subcat.png');
+  props.onError({ currentTarget: target });
+  expect(target.src).toBe('/images/product-placeholder.svg');
+  props.onError({ currentTarget: target });
+  expect(target.src).toBe('/images/product-placeholder.svg');
+});
+
+test('empty responsiveImage falls back to local placeholder', () => {
+  expect(responsiveImage('')).toEqual({ src: '/images/product-placeholder.svg' });
+});

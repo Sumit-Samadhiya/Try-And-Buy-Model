@@ -99,7 +99,7 @@ DEFAULT_FRONTENDS = [
 env_frontends = [x.strip() for x in os.environ.get('FRONTEND_ORIGINS', '').split(',') if x.strip()]
 CORS_ALLOWED_ORIGINS = list(dict.fromkeys(DEFAULT_FRONTENDS + env_frontends))
 CORS_ALLOW_CREDENTIALS = True
-CORS_URLS_REGEX = r'^/(api|media|static|payments)/.*$'
+CORS_URLS_REGEX = r'^/(api|media|static|payments|health|ready)/.*$'
 
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(
     CORS_ALLOWED_ORIGINS + [

@@ -6,7 +6,7 @@ traceback server-side for debugging.
 """
 import logging
 import re
-from django.http import JsonResponse, HttpResponseServerError, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound
+from django.http import Http404, JsonResponse, HttpResponseServerError, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound
 from django.db import DatabaseError, OperationalError, IntegrityError
 from rest_framework.views import exception_handler as drf_default_exception_handler
 from rest_framework.response import Response
@@ -43,6 +43,9 @@ class SafeExceptionMiddleware:
         return self.get_response(request)
 
     def process_exception(self, request, exception):
+        if isinstance(exception, Http404):
+            return None
+
         client_ip = request.META.get('REMOTE_ADDR', 'unknown')
         user_id = getattr(getattr(request, 'account', None), 'pk', 'anonymous')
 

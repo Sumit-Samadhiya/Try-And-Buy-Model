@@ -5,7 +5,7 @@ import { useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
-import imageUrl from '../../services/imageUrl';
+import { responsiveImage } from '../../services/imageUrl';
 import './StorefrontCarousels.css';
 
 export default function SubcategoryComponent({ data = [], onItemClick }) {
@@ -56,7 +56,14 @@ export default function SubcategoryComponent({ data = [], onItemClick }) {
               }}
             >
               <div className="category-card-img-wrap">
-                <img src={imageUrl(item.icon)} alt={item.subcategoryname} loading="lazy" decoding="async" />
+                <img
+                  width={400}
+                  height={500}
+                  {...responsiveImage(item.icon, '(max-width: 600px) 90vw, 25vw')}
+                  alt={item.subcategoryname}
+                  loading="lazy"
+                  decoding="async"
+                />
               </div>
               <div className="category-title">{item.subcategoryname}</div>
             </div>

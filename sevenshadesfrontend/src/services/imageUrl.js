@@ -1,18 +1,18 @@
 import { serverURL } from './FetchDjangoApiServices';
 import catalogImages from './catalogImages.json';
 
-const cloudName = process.env.REACT_APP_CLOUDINARY_CLOUD_NAME;
-const optimized = (source, width, useCloud = false) => {
+const PLACEHOLDER_IMAGE = '/images/product-placeholder.svg';
+
+const optimized = (source, width) => {
   const key = source.replace(/^\/?media\//, '').replace(/^\/+/, '');
   const variants = catalogImages[key.startsWith('static/') ? key : `static/${key}`];
   if (!variants) return undefined;
-  const local = variants[String(width)];
-  if (!useCloud || !cloudName) return local;
-  return `https://res.cloudinary.com/${cloudName}/image/fetch/f_auto,q_auto/https://doordrape.com${local}`;
+  return variants[String(width)];
 };
 
 export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', hero = false) => {
   const raw = String(value || '').trim();
+  if (!raw) return { src: PLACEHOLDER_IMAGE };
   // Cloudinary transformations contain commas; never split an absolute URL.
   const first = /^https?:\/\//i.test(raw) ? raw : raw.split(',')[0].trim();
   if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(first) && !/\/s--/.test(first)) {
@@ -23,17 +23,27 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
         target.dataset.fallback = 'true'; target.removeAttribute('srcset'); target.src = first; } };
   }
   const widths = hero ? [480, 960, 1600] : [480, 960];
-  const sources = widths.map(width => optimized(first, width, true));
+  const sources = widths.map(width => optimized(first, width));
   if (sources.some(source => !source)) {
     const original = imageUrl(value);
-    const localUpload = original?.startsWith(`${serverURL.replace(/\/+$/, '')}/media/`);
-    if (cloudName && localUpload) {
-      const url = width => `https://res.cloudinary.com/${cloudName}/image/fetch/f_auto,q_auto,c_limit,w_${width}/${original}`;
-      return { src: url(hero ? 960 : 480), srcSet: widths.map(w => `${url(w)} ${w}w`).join(', '), sizes,
-        onError: event => { const target = event.currentTarget; if (target.dataset.fallback) return;
-          target.dataset.fallback = 'true'; target.removeAttribute('srcset'); target.src = original; } };
-    }
-    return { src: !hero && localUpload ? `${original}?thumbnail=1` : original };
+    if (!original) return { src: PLACEHOLDER_IMAGE };
+    const localUpload = original.startsWith(`${serverURL.replace(/\/+$/, '')}/media/`);
+    const primary = !hero && localUpload ? `${original}?thumbnail=1` : original;
+    return {
+      src: primary,
+      onError: event => {
+        const target = event.currentTarget;
+        target.removeAttribute('srcset');
+        if (!target.dataset.fallback && primary !== original) {
+          target.dataset.fallback = 'orig';
+          target.src = original;
+          return;
+        }
+        if (target.dataset.fallback === 'done') return;
+        target.dataset.fallback = 'done';
+        target.src = PLACEHOLDER_IMAGE;
+      },
+    };
   }
   return {
     src: sources[hero ? 1 : 0],

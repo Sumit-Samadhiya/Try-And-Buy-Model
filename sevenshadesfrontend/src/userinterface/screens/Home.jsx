@@ -181,7 +181,7 @@ export default function Home(props) {
     }, [loadHomeData, reload]);
 
     return (
-        <div style={{ position: 'relative', width: '100%', backgroundColor: '#f8fafc', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ position: 'relative', width: '100%', maxWidth: '100%', overflowX: 'clip', backgroundColor: '#f8fafc', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
             <CurtainIntro ready={!loading} minDuration={650} maxDuration={3000} />
             <Header />
             {loading ? (
