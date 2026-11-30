@@ -132,4 +132,20 @@ describe('BudgetBazaarManager', () => {
       }));
     });
   });
+
+  test('one-click price presets auto-fill price tag and max price in Add Deal dialog', async () => {
+    render(
+      <MemoryRouter>
+        <BudgetBazaarManager />
+      </MemoryRouter>
+    );
+
+    const addBtn = await screen.findByRole('button', { name: /Add New Deal/i });
+    fireEvent.click(addBtn);
+
+    fireEvent.click(await screen.findByText('Under ₹299'));
+    expect(screen.getByLabelText(/Price Tag Label/i)).toHaveValue('Under ₹299');
+    expect(screen.getByLabelText(/Max Price Filter/i)).toHaveValue(299);
+    expect(screen.getByRole('button', { name: /Create & Pick Products/i })).toBeInTheDocument();
+  });
 });

@@ -30,7 +30,7 @@ import {
   InputAdornment,
   Tabs,
   Tab,
-  Alert
+  Alert,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
@@ -42,21 +42,32 @@ import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import HighlightOffIcon from '@mui/icons-material/HighlightOff';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
+import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import Swal from 'sweetalert2';
 import { getData, postData } from '../../services/FetchDjangoApiServices';
-import imageUrl from '../../services/imageUrl';
+import imageUrl, { responsiveImage } from '../../services/imageUrl';
 
 const TIER_COLORS = [
   { value: 'blue', label: 'Sapphire Blue', bg: '#eff6ff', text: '#2563eb' },
   { value: 'purple', label: 'Royal Purple', bg: '#faf5ff', text: '#9333ea' },
   { value: 'orange', label: 'Sunset Orange', bg: '#fff7ed', text: '#ea580c' },
-  { value: 'green', label: 'Emerald Green', bg: '#f0fdf4', text: '#16a34a' }
+  { value: 'green', label: 'Emerald Green', bg: '#f0fdf4', text: '#16a34a' },
+];
+
+const PRICE_PRESETS = [
+  { label: 'Under ₹299', max: '299', color: 'blue' },
+  { label: 'Under ₹399', max: '399', color: 'purple' },
+  { label: 'Under ₹499', max: '499', color: 'green' },
+  { label: 'Under ₹699', max: '699', color: 'orange' },
+  { label: 'Under ₹999', max: '999', color: 'blue' },
+  { label: 'All Prices', tag: 'Special Value', max: '', color: 'purple' },
 ];
 
 export default function BudgetBazaarManager() {
   const [deals, setDeals] = useState([]);
   const [categories, setCategories] = useState([]);
   const [subcategories, setSubcategories] = useState([]);
+  const [galleryBySubcategory, setGalleryBySubcategory] = useState({});
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,21 +78,23 @@ export default function BudgetBazaarManager() {
   const [dealProductsLoading, setDealProductsLoading] = useState(false);
   const [dealProducts, setDealProducts] = useState([]);
   const [productSearch, setProductSearch] = useState('');
-  const [productFilterTab, setProductFilterTab] = useState('all'); // 'all', 'visible', 'hidden', 'eligible'
+  const [productFilterTab, setProductFilterTab] = useState('all');
   const [savingProducts, setSavingProducts] = useState(false);
 
   const [formData, setFormData] = useState({
     id: null,
     title: '',
-    price_tag: '',
-    max_price: '',
+    price_tag: 'Under ₹499',
+    max_price: '499',
     maincategoryid: '',
     subcategoryid: '',
     tier_color: 'blue',
     order_index: 0,
     is_active: true,
     iconFile: null,
-    iconPreview: ''
+    iconPath: '',
+    iconPreview: '',
+    autoTitleSubId: null,
   });
 
   const fetchDeals = useCallback(async () => {
@@ -89,6 +102,7 @@ export default function BudgetBazaarManager() {
     const res = await getData('admin_budget_bazaar_list');
     if (res && res.status) {
       setDeals(res.data || []);
+      setGalleryBySubcategory(res.gallery_by_subcategory || {});
     }
     setLoading(false);
   }, []);
@@ -96,7 +110,7 @@ export default function BudgetBazaarManager() {
   const fetchDependencies = useCallback(async () => {
     const [catRes, subRes] = await Promise.all([
       getData('user_maincategory_list'),
-      getData('user_subcategory_list')
+      getData('user_subcategory_list'),
     ]);
     if (catRes && catRes.status) setCategories(catRes.data || []);
     if (subRes && subRes.status) setSubcategories(subRes.data || []);
@@ -107,22 +121,30 @@ export default function BudgetBazaarManager() {
     fetchDependencies();
   }, [fetchDeals, fetchDependencies]);
 
-  const handleOpenAdd = () => {
+  const openAddWithPreset = (preset = PRICE_PRESETS[2]) => {
+    const firstCat = categories[0]?.id || '';
+    const firstSub = subcategories.find(s => !firstCat || Number(s.maincategoryid) === Number(firstCat)) || subcategories[0];
+    const subImgs = firstSub ? (galleryBySubcategory[String(firstSub.id)] || []) : [];
+    const defaultImg = firstSub?.icon || subImgs[0] || '';
     setFormData({
       id: null,
-      title: '',
-      price_tag: 'Under ₹499',
-      max_price: '499',
-      maincategoryid: categories[0]?.id || '',
-      subcategoryid: '',
-      tier_color: 'blue',
+      title: firstSub?.subcategoryname || '',
+      price_tag: preset.tag || preset.label,
+      max_price: preset.max,
+      maincategoryid: firstCat,
+      subcategoryid: firstSub?.id || '',
+      tier_color: preset.color || TIER_COLORS[deals.length % TIER_COLORS.length].value,
       order_index: deals.length + 1,
       is_active: true,
       iconFile: null,
-      iconPreview: ''
+      iconPath: defaultImg,
+      iconPreview: defaultImg ? imageUrl(defaultImg) : '',
+      autoTitleSubId: firstSub?.id || null,
     });
     setDialogOpen(true);
   };
+
+  const handleOpenAdd = () => openAddWithPreset(PRICE_PRESETS[2]);
 
   const handleOpenEdit = (deal) => {
     setFormData({
@@ -136,7 +158,9 @@ export default function BudgetBazaarManager() {
       order_index: deal.order_index || 0,
       is_active: deal.is_active !== false,
       iconFile: null,
-      iconPreview: deal.icon ? imageUrl(deal.icon) : ''
+      iconPath: deal.icon || '',
+      iconPreview: deal.icon ? imageUrl(deal.icon) : '',
+      autoTitleSubId: null,
     });
     setDialogOpen(true);
   };
@@ -147,13 +171,43 @@ export default function BudgetBazaarManager() {
       setFormData(prev => ({
         ...prev,
         iconFile: file,
-        iconPreview: URL.createObjectURL(file)
+        iconPath: '',
+        iconPreview: URL.createObjectURL(file),
       }));
     }
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  const handleSubcategorySelect = (subId) => {
+    const sub = subcategories.find(s => Number(s.id) === Number(subId));
+    const subImgs = sub ? (galleryBySubcategory[String(sub.id)] || []) : [];
+    const candidateIcon = sub?.icon || subImgs[0] || '';
+    setFormData(prev => {
+      const shouldAutoTitle = !prev.title.trim() || prev.autoTitleSubId !== null;
+      const shouldUpdateIcon = !prev.iconFile && !prev.iconPath;
+      return {
+        ...prev,
+        subcategoryid: subId,
+        title: shouldAutoTitle && sub ? sub.subcategoryname : prev.title,
+        autoTitleSubId: shouldAutoTitle && sub ? sub.id : null,
+        iconPath: shouldUpdateIcon ? candidateIcon : prev.iconPath,
+        iconPreview: shouldUpdateIcon && candidateIcon ? imageUrl(candidateIcon) : prev.iconPreview,
+      };
+    });
+  };
+
+  const handleMaxPriceChange = (val) => {
+    setFormData(prev => {
+      const cleanTag = prev.price_tag.trim();
+      const autoSync = !cleanTag || /^Under ₹?\d*$/i.test(cleanTag);
+      return {
+        ...prev,
+        max_price: val,
+        price_tag: autoSync ? (val ? `Under ₹${val}` : 'All Prices') : prev.price_tag,
+      };
+    });
+  };
+
+  const saveDeal = async ({ openProductsAfter = false } = {}) => {
     if (!formData.title.trim()) {
       Swal.fire('Error', 'Please enter a deal title.', 'error');
       return;
@@ -176,40 +230,66 @@ export default function BudgetBazaarManager() {
     body.append('is_active', formData.is_active ? 'true' : 'false');
     if (formData.iconFile) {
       body.append('icon', formData.iconFile);
+    } else if (formData.iconPath) {
+      body.append('icon_path', formData.iconPath);
     }
 
     const res = await postData('admin_budget_bazaar_save', body);
     setSaving(false);
 
     if (res && res.status) {
-      Swal.fire('Success', res.message, 'success');
       setDialogOpen(false);
-      fetchDeals();
+      await fetchDeals();
+      if (openProductsAfter && res.data?.id) {
+        await handleOpenProductsModal({
+          id: res.data.id,
+          title: res.data.title || formData.title.trim(),
+          price_tag: res.data.price_tag || formData.price_tag.trim(),
+          max_price: res.data.max_price ?? (formData.max_price ? Number(formData.max_price) : null),
+        });
+      } else {
+        Swal.fire({ title: 'Saved!', text: res.message, icon: 'success', timer: 2200, confirmButtonColor: '#064e3b' });
+      }
     } else {
       Swal.fire('Error', res?.message || 'Failed to save deal.', 'error');
     }
   };
 
+  const handleSave = (e) => {
+    e.preventDefault();
+    saveDeal({ openProductsAfter: false });
+  };
+
   const handleDelete = async (deal) => {
     const confirm = await Swal.fire({
       title: 'Delete Deal?',
-      text: `Are you sure you want to remove "${deal.title}" from Budget Bazaar?`,
+      text: `Remove "${deal.title}" from Budget Bazaar?`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#d33',
       cancelButtonColor: '#3085d6',
-      confirmButtonText: 'Yes, delete it'
+      confirmButtonText: 'Yes, delete it',
     });
 
     if (confirm.isConfirmed) {
       const res = await postData('admin_budget_bazaar_delete', { id: deal.id });
       if (res && res.status) {
-        Swal.fire('Deleted!', res.message, 'success');
+        Swal.fire({ title: 'Deleted!', text: res.message, icon: 'success', timer: 1800 });
         fetchDeals();
       } else {
         Swal.fire('Error', res?.message || 'Failed to delete deal.', 'error');
       }
     }
+  };
+
+  const handleMoveDeal = async (index, delta) => {
+    const target = index + delta;
+    if (target < 0 || target >= deals.length) return;
+    const reordered = [...deals];
+    [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+    const updated = reordered.map((d, i) => ({ ...d, order_index: i + 1 }));
+    setDeals(updated);
+    await postData('admin_budget_bazaar_reorder', { ordered_ids: updated.map(d => d.id) });
   };
 
   const handleToggleActive = async (deal) => {
@@ -249,28 +329,29 @@ export default function BudgetBazaarManager() {
   };
 
   const handleToggleProduct = (productId) => {
-    setDealProducts(prev => prev.map(p => {
-      if (p.id === productId) {
-        return { ...p, is_visible: !p.is_visible };
-      }
-      return p;
-    }));
+    setDealProducts(prev => prev.map(p => p.id === productId ? { ...p, is_visible: !p.is_visible } : p));
   };
 
   const handleResetToPriceDefault = () => {
-    setDealProducts(prev => prev.map(p => ({
-      ...p,
-      is_visible: p.default_visible
-    })));
+    setDealProducts(prev => prev.map(p => ({ ...p, is_visible: p.default_visible })));
     Swal.fire({
       icon: 'info',
       title: 'Reset to Price Default',
-      text: selectedDealForProducts?.max_price 
-        ? `Reset to show all items ≤ ₹${selectedDealForProducts.max_price} (e.g. ₹399 for under ₹400).`
-        : 'Reset to show all products by default.',
-      timer: 1800,
-      showConfirmButton: false
+      text: selectedDealForProducts?.max_price
+        ? `Showing items ≤ ₹${selectedDealForProducts.max_price}.`
+        : 'Showing all catalog items by default.',
+      timer: 1500,
+      showConfirmButton: false,
     });
+  };
+
+  const handleKeepOnlyEligible = () => {
+    const maxP = selectedDealForProducts?.max_price;
+    if (!maxP) {
+      handleResetToPriceDefault();
+      return;
+    }
+    setDealProducts(prev => prev.map(p => ({ ...p, is_visible: p.effective_price <= maxP })));
   };
 
   const handleSelectAllFiltered = () => {
@@ -302,12 +383,12 @@ export default function BudgetBazaarManager() {
       deal_id: selectedDealForProducts.id,
       selection_mode: 'auto',
       included_product_ids,
-      excluded_product_ids
+      excluded_product_ids,
     });
 
     setSavingProducts(false);
     if (res && res.status) {
-      Swal.fire('Success', res.message, 'success');
+      Swal.fire({ title: 'Saved!', text: res.message, icon: 'success', timer: 2000, confirmButtonColor: '#064e3b' });
       setProductsModalOpen(false);
       fetchDeals();
     } else {
@@ -319,7 +400,7 @@ export default function BudgetBazaarManager() {
     let list = dealProducts;
     if (productSearch.trim()) {
       const q = productSearch.toLowerCase();
-      list = list.filter(p => 
+      list = list.filter(p =>
         (p.productname && p.productname.toLowerCase().includes(q)) ||
         (p.brandname && p.brandname.toLowerCase().includes(q)) ||
         (p.subcategoryname && p.subcategoryname.toLowerCase().includes(q)) ||
@@ -340,11 +421,32 @@ export default function BudgetBazaarManager() {
   const eligibleCount = useMemo(() => dealProducts.filter(p => p.default_visible).length, [dealProducts]);
   const hiddenCount = useMemo(() => dealProducts.filter(p => !p.is_visible).length, [dealProducts]);
 
-  // Filter subcategories by selected maincategory in Add/Edit modal
   const filteredSubcategories = subcategories.filter(sub => {
     if (!formData.maincategoryid) return true;
     return Number(sub.maincategoryid) === Number(formData.maincategoryid);
   });
+
+  // Collect visual cover image options for the currently selected subcategory/category
+  const coverPickerOptions = useMemo(() => {
+    const pool = [];
+    const seen = new Set();
+    const pushImg = (p) => {
+      const clean = String(p || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        pool.push(clean);
+      }
+    };
+    if (formData.subcategoryid) {
+      const sub = subcategories.find(s => Number(s.id) === Number(formData.subcategoryid));
+      if (sub?.icon) pushImg(sub.icon);
+      (galleryBySubcategory[String(formData.subcategoryid)] || []).forEach(pushImg);
+    }
+    Object.values(galleryBySubcategory).flat().forEach(img => {
+      if (pool.length < 8) pushImg(img);
+    });
+    return pool.slice(0, 8);
+  }, [formData.subcategoryid, subcategories, galleryBySubcategory]);
 
   return (
     <Box sx={{ p: { xs: 1, md: 3 } }}>
@@ -358,7 +460,7 @@ export default function BudgetBazaarManager() {
             </Typography>
           </Stack>
           <Typography variant="body2" color="#64748b" sx={{ mt: 0.5 }}>
-            Configure and curate value deals shown on storefront (default price thresholds, product inclusions & exclusions).
+            1-click price tiers, visual cover selection, instant reordering, and simple per-product switches.
           </Typography>
         </Box>
         <Stack direction="row" spacing={1.5}>
@@ -387,16 +489,32 @@ export default function BudgetBazaarManager() {
         {loading ? (
           <DoordrapeLoader variant="admin" text="Loading Budget Bazaar catalog deals…" role="status" />
         ) : deals.length === 0 ? (
-          <Box sx={{ textAlign: 'center', p: 6, color: '#64748b' }}>
-            <Typography variant="h6" fontWeight={600}>No Budget Bazaar Deals Configured</Typography>
-            <Typography variant="body2" sx={{ mt: 1 }}>Click &quot;Add New Deal&quot; to create your first budget showcase.</Typography>
+          <Box sx={{ textAlign: 'center', p: { xs: 3, md: 6 }, color: '#64748b' }}>
+            <Typography variant="h6" fontWeight={700} color="#0f172a">No Budget Bazaar Deals Yet</Typography>
+            <Typography variant="body2" sx={{ mt: 1, mb: 2.5 }}>
+              Start quickly with a 1-click price tier preset or click &quot;Add New Deal&quot;.
+            </Typography>
+            <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" gap={1}>
+              {PRICE_PRESETS.slice(0, 4).map(preset => (
+                <Button
+                  key={preset.label}
+                  variant="outlined"
+                  size="small"
+                  startIcon={<AddIcon />}
+                  onClick={() => openAddWithPreset(preset)}
+                  sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 700 }}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </Stack>
           </Box>
         ) : (
           <Table>
             <TableHead sx={{ bgcolor: '#f8fafc' }}>
               <TableRow>
-                <TableCell sx={{ fontWeight: 700, width: 60 }}>Order</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Preview & Title</TableCell>
+                <TableCell sx={{ fontWeight: 700, width: 100 }}>Order</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Preview &amp; Title</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Price Tag</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Max Price</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Linked Category</TableCell>
@@ -407,14 +525,18 @@ export default function BudgetBazaarManager() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {deals.map((deal) => {
+              {deals.map((deal, idx) => {
                 const accent = TIER_COLORS.find(c => c.value === deal.tier_color) || TIER_COLORS[0];
                 const activeCount = deal.active_product_count !== undefined ? deal.active_product_count : (deal.product_count || 0);
 
                 return (
                   <TableRow key={deal.id} hover sx={{ '&:last-child td': { border: 0 } }}>
                     <TableCell>
-                      <Chip size="small" label={`#${deal.order_index}`} sx={{ fontWeight: 700, bgcolor: '#f1f5f9' }} />
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        <Chip size="small" label={`#${idx + 1}`} sx={{ fontWeight: 700, bgcolor: '#f1f5f9' }} />
+                        <IconButton size="small" disabled={idx === 0} onClick={() => handleMoveDeal(idx, -1)} aria-label={`Move ${deal.title} up`}>↑</IconButton>
+                        <IconButton size="small" disabled={idx === deals.length - 1} onClick={() => handleMoveDeal(idx, 1)} aria-label={`Move ${deal.title} down`}>↓</IconButton>
+                      </Stack>
                     </TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={2} alignItems="center">
@@ -429,18 +551,19 @@ export default function BudgetBazaarManager() {
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            flexShrink: 0
+                            flexShrink: 0,
                           }}
                         >
                           {deal.icon ? (
                             <img
-                              src={imageUrl(deal.icon)}
+                              {...responsiveImage(deal.icon, '64px', false, [320])}
                               alt={deal.title}
-                              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center' }}
                               onError={(e) => {
                                 const sub = subcategories.find(s => Number(s.id) === Number(deal.subcategoryid));
                                 const subIcon = sub?.icon || deal.subcategory_icon || deal.maincategory_icon;
-                                if (subIcon && e.currentTarget.src !== imageUrl(subIcon)) {
+                                if (subIcon && !e.currentTarget.dataset.subTried) {
+                                  e.currentTarget.dataset.subTried = '1';
                                   e.currentTarget.src = imageUrl(subIcon);
                                 } else {
                                   e.currentTarget.src = '/images/product-placeholder.svg';
@@ -468,7 +591,7 @@ export default function BudgetBazaarManager() {
                           bgcolor: accent.bg,
                           color: accent.text,
                           fontWeight: 700,
-                          fontSize: 13
+                          fontSize: 13,
                         }}
                       />
                     </TableCell>
@@ -492,8 +615,8 @@ export default function BudgetBazaarManager() {
                         <Chip
                           size="small"
                           label={`${activeCount} products`}
-                          color={activeCount > 0 ? "success" : "warning"}
-                          variant={activeCount > 0 ? "filled" : "outlined"}
+                          color={activeCount > 0 ? 'success' : 'warning'}
+                          variant={activeCount > 0 ? 'filled' : 'outlined'}
                           sx={{ fontWeight: 700, fontSize: 12 }}
                         />
                         <Button
@@ -524,10 +647,10 @@ export default function BudgetBazaarManager() {
                       </Tooltip>
                     </TableCell>
                     <TableCell sx={{ textAlign: 'right' }}>
-                      <IconButton onClick={() => handleOpenEdit(deal)} color="primary" size="small">
+                      <IconButton onClick={() => handleOpenEdit(deal)} color="primary" size="small" aria-label={`Edit ${deal.title}`}>
                         <EditIcon fontSize="small" />
                       </IconButton>
-                      <IconButton onClick={() => handleDelete(deal)} color="error" size="small">
+                      <IconButton onClick={() => handleDelete(deal)} color="error" size="small" aria-label={`Delete ${deal.title}`}>
                         <DeleteIcon fontSize="small" />
                       </IconButton>
                     </TableCell>
@@ -552,47 +675,42 @@ export default function BudgetBazaarManager() {
         </DialogTitle>
         <Box component="form" onSubmit={handleSave}>
           <DialogContent dividers sx={{ p: 3 }}>
+            {/* Quick 1-click presets */}
+            <Box sx={{ mb: 2.5 }}>
+              <Typography variant="caption" fontWeight={700} color="#64748b" sx={{ display: 'block', mb: 1 }}>
+                QUICK PRICE PRESETS (1-CLICK FILL)
+              </Typography>
+              <Stack direction="row" flexWrap="wrap" gap={1}>
+                {PRICE_PRESETS.map(preset => {
+                  const tagValue = preset.tag || preset.label;
+                  const active = formData.price_tag === tagValue && String(formData.max_price || '') === String(preset.max);
+                  return (
+                    <Chip
+                      key={preset.label}
+                      label={preset.label}
+                      clickable
+                      color={active ? 'primary' : 'default'}
+                      variant={active ? 'filled' : 'outlined'}
+                      onClick={() => setFormData(prev => ({
+                        ...prev,
+                        price_tag: tagValue,
+                        max_price: preset.max,
+                        tier_color: preset.color || prev.tier_color,
+                      }))}
+                      sx={{ fontWeight: 700 }}
+                    />
+                  );
+                })}
+              </Stack>
+            </Box>
+
             <Grid container spacing={3}>
               {/* Left Column: Form Fields */}
               <Grid item xs={12} md={7}>
-                <Stack spacing={2.5}>
-                  <TextField
-                    fullWidth
-                    label="Deal Title"
-                    placeholder="e.g. Oversized T-Shirts"
-                    value={formData.title}
-                    onChange={e => setFormData({ ...formData, title: e.target.value })}
-                    required
-                  />
-
+                <Stack spacing={2.2}>
                   <Grid container spacing={2}>
                     <Grid item xs={12} sm={6}>
-                      <TextField
-                        fullWidth
-                        label="Price Tag Label"
-                        placeholder="e.g. Under ₹499"
-                        value={formData.price_tag}
-                        onChange={e => setFormData({ ...formData, price_tag: e.target.value })}
-                        required
-                        helperText="Visible badge on homepage"
-                      />
-                    </Grid>
-                    <Grid item xs={12} sm={6}>
-                      <TextField
-                        fullWidth
-                        label="Max Price Filter (₹)"
-                        placeholder="e.g. 400 or 499"
-                        type="number"
-                        value={formData.max_price}
-                        onChange={e => setFormData({ ...formData, max_price: e.target.value })}
-                        helperText="Products ≤ this price show by default (blank = all)"
-                      />
-                    </Grid>
-                  </Grid>
-
-                  <Grid container spacing={2}>
-                    <Grid item xs={12} sm={6}>
-                      <FormControl fullWidth>
+                      <FormControl fullWidth size="small">
                         <InputLabel>Main Category</InputLabel>
                         <Select
                           value={formData.maincategoryid}
@@ -609,12 +727,12 @@ export default function BudgetBazaarManager() {
                       </FormControl>
                     </Grid>
                     <Grid item xs={12} sm={6}>
-                      <FormControl fullWidth>
+                      <FormControl fullWidth size="small">
                         <InputLabel>Sub Category</InputLabel>
                         <Select
                           value={formData.subcategoryid}
                           label="Sub Category"
-                          onChange={e => setFormData({ ...formData, subcategoryid: e.target.value })}
+                          onChange={e => handleSubcategorySelect(e.target.value)}
                         >
                           <MenuItem value="">Any Subcategory</MenuItem>
                           {filteredSubcategories.map(s => (
@@ -627,9 +745,46 @@ export default function BudgetBazaarManager() {
                     </Grid>
                   </Grid>
 
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Deal Title"
+                    placeholder="e.g. Women's Kurti Sets"
+                    value={formData.title}
+                    onChange={e => setFormData({ ...formData, title: e.target.value, autoTitleSubId: null })}
+                    required
+                  />
+
                   <Grid container spacing={2}>
                     <Grid item xs={12} sm={6}>
-                      <FormControl fullWidth>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        label="Max Price Filter (₹)"
+                        placeholder="e.g. 499"
+                        type="number"
+                        value={formData.max_price}
+                        onChange={e => handleMaxPriceChange(e.target.value)}
+                        helperText="Auto-updates badge label"
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        label="Price Tag Label"
+                        placeholder="e.g. Under ₹499"
+                        value={formData.price_tag}
+                        onChange={e => setFormData({ ...formData, price_tag: e.target.value })}
+                        required
+                        helperText="Shown on homepage pill"
+                      />
+                    </Grid>
+                  </Grid>
+
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} sm={6}>
+                      <FormControl fullWidth size="small">
                         <InputLabel>Accent Color</InputLabel>
                         <Select
                           value={formData.tier_color}
@@ -648,81 +803,73 @@ export default function BudgetBazaarManager() {
                       </FormControl>
                     </Grid>
                     <Grid item xs={12} sm={6}>
-                      <TextField
-                        fullWidth
-                        label="Display Order"
-                        type="number"
-                        value={formData.order_index}
-                        onChange={e => setFormData({ ...formData, order_index: parseInt(e.target.value, 10) || 0 })}
-                        helperText="Lower numbers appear first"
-                      />
+                      <Stack direction="row" alignItems="center" spacing={1} sx={{ height: '100%' }}>
+                        <Switch
+                          checked={formData.is_active}
+                          onChange={e => setFormData({ ...formData, is_active: e.target.checked })}
+                        />
+                        <Typography variant="body2" fontWeight={600}>
+                          {formData.is_active ? 'Visible on Home' : 'Hidden (Draft)'}
+                        </Typography>
+                      </Stack>
                     </Grid>
                   </Grid>
-
-                  <Stack direction="row" alignItems="center" spacing={1}>
-                    <Switch
-                      checked={formData.is_active}
-                      onChange={e => setFormData({ ...formData, is_active: e.target.checked })}
-                    />
-                    <Typography fontWeight={600}>
-                      {formData.is_active ? 'Deal is Active on Storefront' : 'Deal is Hidden (Draft)'}
-                    </Typography>
-                  </Stack>
                 </Stack>
               </Grid>
 
-              {/* Right Column: Image & Live Preview */}
+              {/* Right Column: Visual Image Picker & Live Preview */}
               <Grid item xs={12} md={5}>
                 <Card variant="outlined" sx={{ p: 2, borderRadius: 3, bgcolor: '#f8fafc', textAlign: 'center' }}>
                   <Typography variant="overline" color="#64748b" fontWeight={700}>
                     LIVE PREVIEW
                   </Typography>
 
-                  {/* Card mockup */}
                   <Box
                     sx={{
-                      maxWidth: 180,
+                      maxWidth: 165,
                       mx: 'auto',
-                      my: 2,
-                      p: 2,
+                      my: 1.5,
+                      p: 1.5,
                       bgcolor: '#ffffff',
                       borderRadius: 3,
                       border: '1px solid #e2e8f0',
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.05)'
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.05)',
                     }}
                   >
                     <Box
                       sx={{
-                        width: 100,
-                        height: 100,
+                        width: 112,
+                        height: 120,
                         mx: 'auto',
-                        mb: 1.5,
+                        mb: 1.2,
+                        borderRadius: 2,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        overflow: 'hidden'
+                        overflow: 'hidden',
+                        bgcolor: '#f1f5f9',
                       }}
                     >
                       {formData.iconPreview ? (
                         <img
                           src={formData.iconPreview}
                           alt="preview"
-                          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center' }}
                         />
                       ) : (
-                        <LocalOfferIcon sx={{ fontSize: 48, color: '#cbd5e1' }} />
+                        <LocalOfferIcon sx={{ fontSize: 44, color: '#cbd5e1' }} />
                       )}
                     </Box>
 
                     <Chip
                       size="small"
-                      label={formData.price_tag || 'From ₹199'}
+                      label={formData.price_tag || 'Under ₹499'}
                       sx={{
                         bgcolor: TIER_COLORS.find(c => c.value === formData.tier_color)?.bg || '#eff6ff',
                         color: TIER_COLORS.find(c => c.value === formData.tier_color)?.text || '#2563eb',
                         fontWeight: 700,
                         fontSize: 12,
-                        mb: 1
+                        mb: 0.7,
                       }}
                     />
 
@@ -730,6 +877,51 @@ export default function BudgetBazaarManager() {
                       {formData.title || 'Deal Title'}
                     </Typography>
                   </Box>
+
+                  {coverPickerOptions.length > 0 && (
+                    <Box sx={{ mt: 1.5, mb: 1.5, textAlign: 'left' }}>
+                      <Typography variant="caption" fontWeight={700} color="#475569" sx={{ display: 'block', mb: 0.6 }}>
+                        Quick pick from catalog:
+                      </Typography>
+                      <Stack direction="row" gap={0.8} flexWrap="wrap" justifyContent="center">
+                        {coverPickerOptions.map(imgPath => {
+                          const selected = !formData.iconFile && formData.iconPath === imgPath;
+                          return (
+                            <Box
+                              key={imgPath}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setFormData(prev => ({
+                                ...prev,
+                                iconFile: null,
+                                iconPath: imgPath,
+                                iconPreview: imageUrl(imgPath),
+                              }))}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  setFormData(prev => ({ ...prev, iconFile: null, iconPath: imgPath, iconPreview: imageUrl(imgPath) }));
+                                }
+                              }}
+                              sx={{
+                                width: 42,
+                                height: 50,
+                                borderRadius: 1,
+                                overflow: 'hidden',
+                                cursor: 'pointer',
+                                border: selected ? '2px solid #064e3b' : '1px solid #cbd5e1',
+                              }}
+                            >
+                              <img
+                                {...responsiveImage(imgPath, '64px', false, [320])}
+                                alt=""
+                                style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center' }}
+                              />
+                            </Box>
+                          );
+                        })}
+                      </Stack>
+                    </Box>
+                  )}
 
                   <Button
                     variant="outlined"
@@ -740,25 +932,35 @@ export default function BudgetBazaarManager() {
                     Upload Custom Icon
                     <input type="file" accept="image/*" hidden onChange={handleFileChange} />
                   </Button>
-                  <Typography variant="caption" display="block" color="#64748b" sx={{ mt: 1 }}>
-                    If empty, the linked subcategory icon is used automatically.
-                  </Typography>
                 </Card>
               </Grid>
             </Grid>
           </DialogContent>
-          <DialogActions sx={{ p: 2 }}>
+          <DialogActions sx={{ p: 2, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
             <Button disabled={saving} onClick={() => setDialogOpen(false)} sx={{ borderRadius: 2 }}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={saving}
-              sx={{ borderRadius: 2, bgcolor: '#22372f', '&:hover': { bgcolor: '#162520' }, px: 3 }}
-            >
-              {saving ? 'Saving...' : formData.id ? 'Update Deal' : 'Create Deal'}
-            </Button>
+            <Stack direction="row" spacing={1}>
+              {!formData.id && (
+                <Button
+                  type="button"
+                  variant="outlined"
+                  disabled={saving}
+                  onClick={() => saveDeal({ openProductsAfter: true })}
+                  sx={{ borderRadius: 2, fontWeight: 700 }}
+                >
+                  Create &amp; Pick Products
+                </Button>
+              )}
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={saving}
+                sx={{ borderRadius: 2, bgcolor: '#22372f', '&:hover': { bgcolor: '#162520' }, px: 3 }}
+              >
+                {saving ? 'Saving...' : formData.id ? 'Update Deal' : 'Create Deal'}
+              </Button>
+            </Stack>
           </DialogActions>
         </Box>
       </Dialog>
@@ -783,16 +985,8 @@ export default function BudgetBazaarManager() {
               </Typography>
             </Box>
             <Stack direction="row" spacing={1}>
-              <Chip
-                label={`${visibleCount} Visible in Deal`}
-                color="success"
-                sx={{ fontWeight: 700 }}
-              />
-              <Chip
-                label={`${hiddenCount} Excluded`}
-                color="default"
-                sx={{ fontWeight: 700 }}
-              />
+              <Chip label={`${visibleCount} Visible in Deal`} color="success" sx={{ fontWeight: 700 }} />
+              <Chip label={`${hiddenCount} Excluded`} color="default" sx={{ fontWeight: 700 }} />
             </Stack>
           </Stack>
         </DialogTitle>
@@ -801,19 +995,16 @@ export default function BudgetBazaarManager() {
           <Alert severity="info" sx={{ mb: 2.5, borderRadius: 2 }}>
             {selectedDealForProducts?.max_price ? (
               <span>
-                <strong>Default Price Rule:</strong> All products with effective selling price ≤ ₹
-                {selectedDealForProducts.max_price} (e.g. items at ₹399 for under ₹400) are{' '}
-                <strong>visible by default</strong>. Products above this price are hidden by default. Use the switches below to customize which products are shown or hidden.
+                <strong>Simple Rule:</strong> Items priced ≤ ₹{selectedDealForProducts.max_price} are auto-included by default.
+                Toggle any item ON/OFF below to customize what shows in this deal.
               </span>
             ) : (
               <span>
-                <strong>Default Price Rule:</strong> By default, all products in this category/catalog are{' '}
-                <strong>visible</strong>. You can turn off any product below to hide it from this deal.
+                <strong>Simple Rule:</strong> Matching catalog items are included by default. Toggle any item OFF to hide it.
               </span>
             )}
           </Alert>
 
-          {/* Search, Filter & Quick Actions */}
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             spacing={2}
@@ -831,12 +1022,24 @@ export default function BudgetBazaarManager() {
                   <InputAdornment position="start">
                     <SearchIcon fontSize="small" sx={{ color: '#94a3b8' }} />
                   </InputAdornment>
-                )
+                ),
               }}
-              sx={{ minWidth: 320 }}
+              sx={{ minWidth: 280 }}
             />
 
             <Stack direction="row" spacing={1} flexWrap="wrap" gap={1}>
+              {selectedDealForProducts?.max_price && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="success"
+                  startIcon={<FilterAltIcon />}
+                  onClick={handleKeepOnlyEligible}
+                  sx={{ borderRadius: 2, textTransform: 'none' }}
+                >
+                  Only ≤ ₹{selectedDealForProducts.max_price}
+                </Button>
+              )}
               <Button
                 size="small"
                 variant="outlined"
@@ -868,7 +1071,6 @@ export default function BudgetBazaarManager() {
             </Stack>
           </Stack>
 
-          {/* Filter Tabs */}
           <Tabs
             value={productFilterTab}
             onChange={(e, val) => setProductFilterTab(val)}
@@ -880,7 +1082,6 @@ export default function BudgetBazaarManager() {
             <Tab label={`Eligible by Price (${eligibleCount})`} value="eligible" sx={{ textTransform: 'none', fontWeight: 600 }} />
           </Tabs>
 
-          {/* Product Items Table */}
           {dealProductsLoading ? (
             <DoordrapeLoader variant="admin" text="Loading products for deal..." role="status" />
           ) : displayedDealProducts.length === 0 ? (
@@ -893,7 +1094,7 @@ export default function BudgetBazaarManager() {
                 <TableHead sx={{ bgcolor: '#f8fafc' }}>
                   <TableRow>
                     <TableCell sx={{ fontWeight: 700, width: 80 }}>Image</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }}>Product Title & Brand</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Product Title &amp; Brand</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Category</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Effective Price</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Price Match</TableCell>
@@ -910,10 +1111,9 @@ export default function BudgetBazaarManager() {
                         <TableCell>
                           <Box sx={{ width: 44, height: 44, borderRadius: 1.5, overflow: 'hidden', bgcolor: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             <img
-                              src={imageUrl(p.icon)}
+                              {...responsiveImage(p.icon, '64px', false, [320])}
                               alt={p.productname}
-                              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                              onError={e => { e.currentTarget.src = '/images/product-placeholder.svg'; }}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center' }}
                             />
                           </Box>
                         </TableCell>
@@ -991,11 +1191,7 @@ export default function BudgetBazaarManager() {
             Showing {displayedDealProducts.length} of {dealProducts.length} catalog items ({visibleCount} active in this deal)
           </Typography>
           <Stack direction="row" spacing={1.5}>
-            <Button
-              disabled={savingProducts}
-              onClick={() => setProductsModalOpen(false)}
-              sx={{ borderRadius: 2 }}
-            >
+            <Button disabled={savingProducts} onClick={() => setProductsModalOpen(false)} sx={{ borderRadius: 2 }}>
               Cancel
             </Button>
             <Button

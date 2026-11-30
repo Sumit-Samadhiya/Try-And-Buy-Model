@@ -482,7 +482,17 @@ def Admin_Budget_Bazaar_List(request):
                 'excluded_product_ids': d.excluded_product_ids or [],
                 'active_product_count': active_count,
             })
-        return JsonResponse({'status': True, 'data': data})
+
+        gallery_by_subcategory = {}
+        for prod in Product.objects.prefetch_related('productdetails_set').all().order_by('-id')[:60]:
+            bucket = gallery_by_subcategory.setdefault(str(prod.subcategoryid_id or 'all'), [])
+            if len(bucket) >= 8:
+                continue
+            for img in _collect_product_gallery_images(prod, prod.productdetails_set.all().order_by('id')):
+                if img not in bucket and len(bucket) < 8:
+                    bucket.append(img)
+
+        return JsonResponse({'status': True, 'data': data, 'gallery_by_subcategory': gallery_by_subcategory})
     except Exception as e:
         logger.exception('Admin_Budget_Bazaar_List error: %s', e)
         return failure('Unable to fetch budget deals.', 500)
@@ -521,6 +531,17 @@ def Admin_Budget_Bazaar_Save(request):
         if sub_cat and not main_cat:
             main_cat = sub_cat.maincategoryid
 
+        uploaded_icon = None
+        if 'icon' in request.FILES:
+            from .upload_security import validate_uploaded_image, prepare_stored_image
+            raw_upload = request.FILES['icon']
+            errors = validate_uploaded_image(raw_upload)
+            if errors:
+                return failure(errors[0], 400)
+            uploaded_icon = prepare_stored_image(raw_upload, fallback_ext='.webp', max_dimension=1200, quality=88)
+
+        icon_path = str(request.data.get('icon_path') or '').strip()
+
         if deal_id:
             deal = BudgetDeal.objects.filter(id=deal_id).first()
             if not deal:
@@ -535,8 +556,10 @@ def Admin_Budget_Bazaar_Save(request):
             deal.is_active = is_active
             if selection_mode:
                 deal.selection_mode = selection_mode
-            if 'icon' in request.FILES:
-                deal.icon = request.FILES['icon']
+            if uploaded_icon is not None:
+                deal.icon = uploaded_icon
+            elif icon_path:
+                deal.icon.name = icon_path
             deal.save()
             msg = 'Budget deal updated successfully.'
         else:
@@ -550,15 +573,46 @@ def Admin_Budget_Bazaar_Save(request):
                 order_index=order_index,
                 is_active=is_active,
                 selection_mode=selection_mode or 'auto',
-                icon=request.FILES.get('icon')
+                icon=uploaded_icon if uploaded_icon is not None else (icon_path or None)
             )
             msg = 'Budget deal created successfully.'
 
         cache.delete('user_home_bootstrap_v1')
-        return JsonResponse({'status': True, 'message': msg, 'data': {'id': deal.id}})
+        return JsonResponse({
+            'status': True,
+            'message': msg,
+            'data': {
+                'id': deal.id,
+                'title': deal.title,
+                'price_tag': deal.price_tag,
+                'max_price': deal.max_price,
+                'maincategoryid': deal.maincategoryid_id,
+                'subcategoryid': deal.subcategoryid_id,
+                'tier_color': deal.tier_color,
+                'order_index': deal.order_index,
+                'is_active': deal.is_active,
+            },
+        })
     except Exception as e:
         logger.exception('Admin_Budget_Bazaar_Save error: %s', e)
         return failure('Failed to save budget deal.', 500)
+
+
+@api_view(['POST'])
+@transaction.atomic
+def Admin_Budget_Bazaar_Reorder(request):
+    """Update Budget Bazaar display order cleanly in one request."""
+    try:
+        ordered_ids = request.data.get('ordered_ids') or []
+        if not isinstance(ordered_ids, list):
+            return failure('ordered_ids must be a list.', 400)
+        for idx, deal_id in enumerate(ordered_ids, start=1):
+            BudgetDeal.objects.filter(id=deal_id).update(order_index=idx)
+        cache.delete('user_home_bootstrap_v1')
+        return JsonResponse({'status': True, 'message': 'Budget Bazaar order updated.'})
+    except Exception as e:
+        logger.exception('Admin_Budget_Bazaar_Reorder error: %s', e)
+        return failure('Failed to reorder deals.', 500)
 
 
 @api_view(['GET'])

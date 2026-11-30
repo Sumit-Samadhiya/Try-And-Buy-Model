@@ -184,6 +184,7 @@ urlpatterns = [
     path('api/user_budget_bazaar_products', userinterface.User_Budget_Bazaar_Products),
     path('api/admin_budget_bazaar_list', admin_workspace_views.Admin_Budget_Bazaar_List),
     path('api/admin_budget_bazaar_save', admin_workspace_views.Admin_Budget_Bazaar_Save),
+    path('api/admin_budget_bazaar_reorder', admin_workspace_views.Admin_Budget_Bazaar_Reorder),
     path('api/admin_budget_bazaar_delete', admin_workspace_views.Admin_Budget_Bazaar_Delete),
     path('api/admin_budget_bazaar_products', admin_workspace_views.Admin_Budget_Bazaar_Products_Get),
     path('api/admin_budget_bazaar_products_save', admin_workspace_views.Admin_Budget_Bazaar_Products_Save),

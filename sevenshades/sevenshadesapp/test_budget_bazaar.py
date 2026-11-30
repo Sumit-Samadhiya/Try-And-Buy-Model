@@ -199,3 +199,42 @@ class BudgetBazaarTests(TestCase):
         self.deal.refresh_from_db()
         self.assertEqual(self.deal.included_product_ids, [self.prod_over.id])
         self.assertEqual(self.deal.excluded_product_ids, [self.prod_under.id])
+
+    def test_admin_budget_bazaar_reorder_and_icon_path_save(self):
+        self.login_admin()
+        second = BudgetDeal.objects.create(
+            title='Kurtas Under 999',
+            price_tag='Under ₹999',
+            max_price=999,
+            maincategoryid=self.category,
+            subcategoryid=self.subcategory,
+            order_index=2,
+            is_active=True,
+        )
+        if 'csrftoken' in self.client.cookies:
+            self.token = self.client.cookies['csrftoken'].value
+
+        save_res = self.client.post('/api/admin_budget_bazaar_save', {
+            'title': 'Picked Cover Deal',
+            'price_tag': 'Under ₹299',
+            'max_price': 299,
+            'maincategoryid': self.category.id,
+            'subcategoryid': self.subcategory.id,
+            'icon_path': 'static/tee1.png',
+        }, HTTP_X_CSRFTOKEN=self.token)
+        self.assertEqual(save_res.status_code, 200)
+        created_id = save_res.json()['data']['id']
+        created_deal = BudgetDeal.objects.get(id=created_id)
+        self.assertEqual(str(created_deal.icon), 'static/tee1.png')
+
+        reorder_res = self.client.post(
+            '/api/admin_budget_bazaar_reorder',
+            {'ordered_ids': [second.id, self.deal.id, created_id]},
+            format='json',
+            HTTP_X_CSRFTOKEN=self.token,
+        )
+        self.assertEqual(reorder_res.status_code, 200)
+        second.refresh_from_db()
+        self.deal.refresh_from_db()
+        created_deal.refresh_from_db()
+        self.assertEqual((second.order_index, self.deal.order_index, created_deal.order_index), (1, 2, 3))
