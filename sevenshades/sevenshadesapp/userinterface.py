@@ -161,6 +161,7 @@ def serialize_flipkart_color_listings(products_qs, limit=None):
           brand_data = BrandsSerializer(prod.brandid).data if prod.brandid else None
 
           if not variants:
+               single_icon = str(prod.icon)
                listings.append({
                     'id': prod.id,
                     'listing_id': f"{prod.id}_default",
@@ -168,7 +169,8 @@ def serialize_flipkart_color_listings(products_qs, limit=None):
                     'display_title': prod.productname,
                     'color': '',
                     'description': prod.description,
-                    'icon': str(prod.icon),
+                    'icon': single_icon,
+                    'images': [single_icon] if single_icon else [],
                     'min_price': 0,
                     'min_offerprice': 0,
                     'available_sizes': [],
@@ -193,13 +195,23 @@ def serialize_flipkart_color_listings(products_qs, limit=None):
                colors_map[c].append(var)
 
           for color_name, color_variants in colors_map.items():
-               first_icon = ''
+               color_images = []
+               seen_imgs = set()
                for v in color_variants:
-                    if v.icon:
-                         first_icon = v.icon.split(',')[0].strip()
+                    if not v.icon:
+                         continue
+                    for raw_img in str(v.icon).split(','):
+                         clean_img = raw_img.strip()
+                         if clean_img and clean_img not in seen_imgs:
+                              seen_imgs.add(clean_img)
+                              color_images.append(clean_img)
+                              if len(color_images) >= 4:
+                                   break
+                    if len(color_images) >= 4:
                          break
-               if not first_icon:
-                    first_icon = str(prod.icon)
+               first_icon = color_images[0] if color_images else str(prod.icon)
+               if not color_images and first_icon:
+                    color_images = [first_icon]
 
                prices = [v.price for v in color_variants if v.price > 0]
                offerprices = [v.offerprice for v in color_variants if 0 < v.offerprice <= v.price]
@@ -225,6 +237,7 @@ def serialize_flipkart_color_listings(products_qs, limit=None):
                     'color': color_name if color_name != 'Default' else '',
                     'description': prod.description,
                     'icon': first_icon,
+                    'images': color_images,
                     'min_price': min_p,
                     'min_offerprice': min_op,
                     'available_sizes': in_stock_sizes,
@@ -274,6 +287,8 @@ def get_maincategory_showcase_listings(maincategoryid, limit=8, curated_only=Fal
                if row.selected_image:
                     card['icon'] = row.selected_image
                     card['showcase_image'] = row.selected_image
+                    existing = [img for img in (card.get('images') or []) if img != row.selected_image]
+                    card['images'] = [row.selected_image, *existing][:4]
                if row.custom_badge:
                     card['custom_badge'] = row.custom_badge
                if row.custom_title:

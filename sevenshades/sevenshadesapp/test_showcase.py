@@ -128,10 +128,12 @@ class ShowcaseAndBootstrapTests(TestCase):
         self.assertEqual(len(cards), 2)
         self.assertEqual(cards[0]['id'], self.prod2.id)
         self.assertEqual(cards[0]['icon'], 'static/p2_second.jpg')
+        self.assertEqual(cards[0]['images'], ['static/p2_second.jpg', 'static/p2_first.jpg'])
         self.assertEqual(cards[0]['custom_badge'], 'New Arrival')
         self.assertEqual(cards[0]['custom_title'], 'Ivory Print Edit')
         self.assertEqual(cards[1]['id'], self.prod1.id)
         self.assertEqual(cards[1]['icon'], 'static/p1_second_lifestyle.jpg')
+        self.assertEqual(cards[1]['images'], ['static/p1_second_lifestyle.jpg', 'static/p1_first.jpg'])
 
         boot = self.client.get('/api/user_home_bootstrap')
         self.assertEqual(boot.status_code, 200)
@@ -170,6 +172,20 @@ class ShowcaseAndBootstrapTests(TestCase):
         self.assertEqual(res.status_code, 200)
         prod1_cards = [c for c in res.json()['data'] if c['id'] == self.prod1.id]
         self.assertEqual({c['color'] for c in prod1_cards}, {'Green', 'Pink'})
+
+    def test_cards_include_up_to_four_unique_variant_images(self):
+        self.var1.icon = (
+            'static/a.jpg,static/b.jpg,static/a.jpg,static/c.jpg,static/d.jpg,static/e.jpg'
+        )
+        self.var1.save(update_fields=['icon'])
+        res = self.client.get(f'/api/user_products_maincategory?maincategoryid={self.women.id}&limit=8')
+        self.assertEqual(res.status_code, 200)
+        prod1_card = next(c for c in res.json()['data'] if c['id'] == self.prod1.id)
+        self.assertEqual(
+            prod1_card['images'],
+            ['static/a.jpg', 'static/b.jpg', 'static/c.jpg', 'static/d.jpg'],
+        )
+        self.assertEqual(prod1_card['icon'], 'static/a.jpg')
 
     def test_admin_can_curate_and_clear_explore_by_category_section(self):
         extra_sub = MySubCategory.objects.create(maincategoryid=self.women, subcategoryname='Co-ord Sets', icon='static/coord.jpg')

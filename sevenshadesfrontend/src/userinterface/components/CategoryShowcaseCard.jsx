@@ -1,6 +1,54 @@
+import { useState } from 'react';
 import { prefetchProduct, useProductPrefetch } from '../../services/productPrefetch';
-import { responsiveImage } from '../../services/imageUrl';
+import DynamicCardImage from './DynamicCardImage';
 import './CategoryShowcaseCard.css';
+
+function ShowcaseItemCard({ item, index, badgeText, subtext, maintext, effectivePrice, hasDiscount, discountPercent, coverSrc, onItemClick }) {
+    const [hovered, setHovered] = useState(false);
+    return (
+        <div
+            className="csc-item"
+            data-prefetch-product={item.id}
+            onMouseEnter={() => { setHovered(true); prefetchProduct(item); }}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => prefetchProduct(item)}
+            onTouchStart={() => prefetchProduct(item)}
+            onKeyDown={event => { if (event.key === 'Enter') onItemClick?.(item); }}
+            onClick={() => onItemClick && onItemClick(item)}
+            role="button"
+            tabIndex={0}
+        >
+            <div className="csc-img-wrapper">
+                <DynamicCardImage
+                    item={item}
+                    productIndex={index}
+                    primarySrc={coverSrc}
+                    eager={index < 4}
+                    priority={index < 2}
+                    alt={maintext ? `${maintext} - Doorstep Try & Buy` : 'Fashion item - Doordrape'}
+                    className="csc-img"
+                    paused={hovered}
+                />
+                {badgeText && <span className="csc-badge-pill">{badgeText}</span>}
+            </div>
+            <div className="csc-item-info">
+                <div className="csc-subtext" title={subtext}>{subtext}</div>
+                <div className="csc-maintext" title={maintext}>{maintext}</div>
+                {effectivePrice > 0 && (
+                    <div className="csc-price-row">
+                        <span className="csc-price-now">₹{effectivePrice}</span>
+                        {hasDiscount && (
+                            <>
+                                <span className="csc-price-mrp">₹{item.min_price}</span>
+                                <span className="csc-price-off">{discountPercent}% off</span>
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
 
 export default function CategoryShowcaseCard({
     title = 'Shop Collection',
@@ -45,46 +93,17 @@ export default function CategoryShowcaseCard({
             {/* Grid of Products (4 in row on desktop, 2x2 on mobile) */}
             <div className="csc-grid" ref={prefetchRoot}>
                 {displayItems.map((item, index) => {
-                    const { badgeText, subtext, maintext, effectivePrice, hasDiscount, discountPercent } = getCardDetails(item);
+                    const details = getCardDetails(item);
                     const coverSrc = item.showcase_image || item.icon;
                     return (
-                        <div
+                        <ShowcaseItemCard
                             key={item.listing_id || item.id || index}
-                            className="csc-item"
-                            data-prefetch-product={item.id}
-                            onMouseEnter={() => prefetchProduct(item)}
-                            onFocus={() => prefetchProduct(item)}
-                            onTouchStart={() => prefetchProduct(item)}
-                            onKeyDown={event => { if (event.key === 'Enter') onItemClick?.(item); }}
-                            onClick={() => onItemClick && onItemClick(item)}
-                            role="button"
-                            tabIndex={0}
-                        >
-                            <div className="csc-img-wrapper">
-                                <img width={480} height={600}
-                                    {...responsiveImage(coverSrc)} decoding="async"
-                                    alt={maintext ? `${maintext} - Doorstep Try & Buy` : 'Fashion item - Doordrape'}
-                                    className="csc-img"
-                                    loading="lazy"
-                                />
-                                {badgeText && <span className="csc-badge-pill">{badgeText}</span>}
-                            </div>
-                            <div className="csc-item-info">
-                                <div className="csc-subtext" title={subtext}>{subtext}</div>
-                                <div className="csc-maintext" title={maintext}>{maintext}</div>
-                                {effectivePrice > 0 && (
-                                    <div className="csc-price-row">
-                                        <span className="csc-price-now">₹{effectivePrice}</span>
-                                        {hasDiscount && (
-                                            <>
-                                                <span className="csc-price-mrp">₹{item.min_price}</span>
-                                                <span className="csc-price-off">{discountPercent}% off</span>
-                                            </>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                            item={item}
+                            index={index}
+                            coverSrc={coverSrc}
+                            onItemClick={onItemClick}
+                            {...details}
+                        />
                     );
                 })}
             </div>
