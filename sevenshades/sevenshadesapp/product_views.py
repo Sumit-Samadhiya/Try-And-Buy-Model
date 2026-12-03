@@ -70,10 +70,67 @@ def EditProduct_Data(request):
     Product.objects.filter(pk=request.data.get('id')).update(productname=F('productname'))
     product=Product.objects.select_for_update().filter(pk=request.data.get('id')).first()
     if not product: return failure('Product not found.',404)
-    # Changing a parent hierarchy would silently reclassify existing variants.
-    if ProductDetails.objects.filter(productid=product).exists() and any(str(getattr(product,key+'_id'))!=str(request.data.get(key)) for key in ('maincategoryid','subcategoryid','brandid')):
-        return failure('This product has variants. Its category, subcategory and brand cannot be changed.',409)
-    return save_product(request,product)
+
+    old_productname = product.productname
+    old_description = product.description
+
+    main_id = request.data.get('maincategoryid')
+    sub_id = request.data.get('subcategoryid')
+    if main_id and sub_id:
+        sub = MySubCategory.objects.filter(pk=sub_id).first()
+        if sub and str(sub.maincategoryid_id) != str(main_id):
+            return JsonResponse({
+                'status': False,
+                'message': 'Selected subcategory does not belong to the chosen category.',
+                'errors': {'subcategoryid': ['Choose a subcategory under the selected category.']},
+            }, status=400)
+
+    response = save_product(request, product)
+    if response.status_code != 200:
+        return response
+
+    product.refresh_from_db()
+    variants = list(ProductDetails.objects.select_for_update().filter(productid=product))
+    if variants:
+        bulk_fields = ['maincategoryid', 'subcategoryid', 'brandid']
+        desc_changed = product.description != old_description
+        if desc_changed:
+            bulk_fields.append('description')
+
+        name_changed = product.productname != old_productname
+        for variant in variants:
+            variant.maincategoryid_id = product.maincategoryid_id
+            variant.subcategoryid_id = product.subcategoryid_id
+            variant.brandid_id = product.brandid_id
+            if desc_changed:
+                variant.description = product.description
+            if name_changed and variant.productsubname:
+                if variant.productsubname == old_productname:
+                    variant.productsubname = product.productname[:70]
+                    if 'productsubname' not in bulk_fields:
+                        bulk_fields.append('productsubname')
+                elif old_productname and variant.productsubname.startswith((old_productname + ' ', old_productname + '-')):
+                    variant.productsubname = (product.productname + variant.productsubname[len(old_productname):])[:70]
+                    if 'productsubname' not in bulk_fields:
+                        bulk_fields.append('productsubname')
+
+        ProductDetails.objects.bulk_update(variants, bulk_fields)
+
+    cache.delete(f'product_details_{product.pk}')
+    cache.delete('user_home_bootstrap_v1')
+    count = len(variants)
+    msg = (
+        f'Product and {count} variant{"s" if count != 1 else ""} updated successfully.'
+        if count
+        else 'Product saved successfully.'
+    )
+    return JsonResponse({
+        'status': True,
+        'message': msg,
+        'id': product.pk,
+        'variants_updated': count,
+        'product': ProductGetSerializer(product).data,
+    })
 
 @api_view(['POST'])
 @transaction.atomic

@@ -267,4 +267,37 @@ Tags: shirt, festive`,
   expect(screen.getAllByAltText(/Product image /i)).toHaveLength(2);
 });
 
+test('editing a specific variant allows changing category, subcategory, brand and size independently', async () => {
+  const shoesSub = { id: 10, maincategoryid: 9, subcategoryname: 'Sneakers' };
+  const otherBrand = { id: 11, brandname: 'Urban Co' };
+  getData.mockImplementation(async endpoint => ({
+    status: true,
+    data: {
+      maincategory_list: [category, { id: 9, maincategoryname: 'Shoes' }],
+      mysubcategory_list: [sub, shoesSub],
+      brand_list: [brand, otherBrand],
+      product_list: [product],
+      productdetails_list: [variant],
+    }[endpoint],
+  }));
+
+  show({ variant: true, list: true });
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+
+  await choose('Category', 'Shoes');
+  await choose('Subcategory', 'Sneakers');
+  await choose('Brand', 'Urban Co');
+  fireEvent.change(screen.getByLabelText('Size'), { target: { value: 'XL' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+
+  await waitFor(() => expect(postData).toHaveBeenCalledWith('editproductdetails_data', expect.objectContaining({
+    id: 5,
+    maincategoryid: '9',
+    subcategoryid: '10',
+    brandid: '11',
+    productid: '4',
+    size: 'XL',
+  })));
+});
+
 

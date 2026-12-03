@@ -272,18 +272,25 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
   const removeSizeRow = (size) => setSizeRows(previous => previous.filter(r => r.size !== size));
 
   const subs = (catalog.subcategories || []).filter(item => idOf(item.maincategoryid) === values.maincategoryid);
-  const products = (catalog.products || []).filter(item => idOf(item.maincategoryid) === values.maincategoryid && idOf(item.subcategoryid) === values.subcategoryid);
+  const matchingProducts = (catalog.products || []).filter(item => idOf(item.maincategoryid) === values.maincategoryid && idOf(item.subcategoryid) === values.subcategoryid);
+  const currentEditedProduct = (variant && row && values.productid && !matchingProducts.some(item => idOf(item.id) === values.productid))
+    ? (catalog.products || []).find(item => idOf(item.id) === values.productid)
+    : null;
+  const products = currentEditedProduct ? [currentEditedProduct, ...matchingProducts] : matchingProducts;
 
   const update = (key, value) => {
     setErrors(previous => ({ ...previous, [key]: '' }));
     if (key === 'productsubname') setVariantNameEdited(true);
     setValues(previous => {
       const next = { ...previous, [key]: value };
-      if (key === 'maincategoryid') { next.subcategoryid = ''; if (variant) { next.productid = ''; next.brandid = ''; } }
-      if (key === 'subcategoryid' && variant) { next.productid = ''; next.brandid = ''; }
+      if (key === 'maincategoryid') {
+        next.subcategoryid = '';
+        if (variant && !row) { next.productid = ''; next.brandid = ''; }
+      }
+      if (key === 'subcategoryid' && variant && !row) { next.productid = ''; next.brandid = ''; }
       if (key === 'productid') {
         const chosen = (catalog.products || []).find(item => idOf(item.id) === value);
-        next.brandid = idOf(chosen?.brandid);
+        if (chosen || !row) next.brandid = idOf(chosen?.brandid);
         if (chosen && !previous.description.trim()) next.description = String(chosen.description || '').slice(0, 150);
       }
       if (key === 'color' && variant && !row && parentProduct && !variantNameEdited) {
@@ -694,13 +701,25 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
           </Paper>
         )}
 
+        {!variant && row && (
+          <Alert severity="info">
+            Editing this product updates all of its variants too (category, subcategory, brand, and description). To change only one variant, edit that specific variant instead.
+          </Alert>
+        )}
+
+        {variant && row && (
+          <Alert severity="info">
+            Editing this variant changes only this variant — the parent product and other variants remain unchanged.
+          </Alert>
+        )}
+
         <Grid container spacing={2}>
           {!(variant && parentProduct) && (
             <>
               {select('maincategoryid', 'Category', catalog.categories, 'maincategoryname', !!createdProductId)}
               {select('subcategoryid', 'Subcategory', subs, 'subcategoryname', !values.maincategoryid || !!createdProductId)}
-              {variant && select('productid', 'Product', products, 'productname', !values.subcategoryid)}
-              {select('brandid', 'Brand', catalog.brands, 'brandname', variant || !!createdProductId)}
+              {variant && select('productid', 'Product', products, 'productname', !row && !values.subcategoryid)}
+              {select('brandid', 'Brand', catalog.brands, 'brandname', (variant && !row) || !!createdProductId)}
             </>
           )}
           {!(variant && !row && parentProduct) && field(variant ? 'productsubname' : 'productname', variant ? 'Variant name' : 'Product name')}

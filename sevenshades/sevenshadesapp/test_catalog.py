@@ -58,16 +58,44 @@ class CatalogTests(TestCase):
         variant.refresh_from_db();self.assertEqual(variant.qty,0)
     def test_parent_and_order_linked_variants_protected(self):
         variant=self.variant()
+        sibling=ProductDetails.objects.create(productid=self.product,maincategoryid=self.category,subcategoryid=self.sub,brandid=self.brand,productsubname='Shirt - Red',description='Cotton',qty=6,price=500,offerprice=0,offertype='None',size='L',color='Red')
         self.assertEqual(self.post('deleteproductdata',{'id':self.product.pk}).status_code,409)
         order=TryOrder.objects.create(order_id='CATALOG1',mobileno='9000000056')
-        TryOrderItem.objects.create(try_order=order,product_details=variant,qty=1)
+        item=TryOrderItem.objects.create(try_order=order,product_details=variant,product_name=self.product.productname,brand_name=self.brand.brandname,size='M',color='Blue',qty=1)
         self.assertEqual(self.post('deleteproductdetails',{'id':variant.pk}).status_code,409)
-        self.assertEqual(self.post('editproductdetails_data',dict(self.data,id=variant.pk,expected_qty=4,size='XL')).status_code,409)
-        self.assertTrue(ProductDetails.objects.filter(pk=variant.pk).exists())
-    def test_parent_hierarchy_cannot_break_variants(self):
-        self.variant();brand=Brands.objects.create(brandname='Other')
-        result=self.post('editproduct_data',{'id':self.product.pk,'maincategoryid':self.category.pk,'subcategoryid':self.sub.pk,'brandid':brand.pk,'productname':'Shirt','description':'Cotton'})
-        self.assertEqual(result.status_code,409)
+
+        # Editing an ordered variant updates ONLY that variant while preserving order history snapshots.
+        other_cat=MainCategory.objects.create(maincategoryname='Women')
+        other_sub=MySubCategory.objects.create(maincategoryid=other_cat,subcategoryname='Tops')
+        other_brand=Brands.objects.create(brandname='Other')
+        other_prod=Product.objects.create(maincategoryid=other_cat,subcategoryid=other_sub,brandid=other_brand,productname='Other Top',description='Silk')
+        res=self.post('editproductdetails_data',dict(self.data,id=variant.pk,expected_qty=4,maincategoryid=other_cat.pk,subcategoryid=other_sub.pk,brandid=other_brand.pk,productid=other_prod.pk,size='XL',color='Navy'))
+        self.assertEqual(res.status_code,200,res.content)
+        variant.refresh_from_db();sibling.refresh_from_db();self.product.refresh_from_db();item.refresh_from_db()
+        self.assertEqual((variant.maincategoryid_id,variant.subcategoryid_id,variant.brandid_id,variant.productid_id,variant.size,variant.color),(other_cat.pk,other_sub.pk,other_brand.pk,other_prod.pk,'XL','Navy'))
+        self.assertEqual((sibling.maincategoryid_id,sibling.brandid_id,sibling.productid_id,sibling.size,sibling.color),(self.category.pk,self.brand.pk,self.product.pk,'L','Red'))
+        self.assertEqual((self.product.maincategoryid_id,self.product.brandid_id),(self.category.pk,self.brand.pk))
+        self.assertEqual((item.product_name,item.brand_name,item.size,item.color),('Shirt','Test','M','Blue'))
+
+    def test_parent_edit_updates_all_variants(self):
+        v1=ProductDetails.objects.create(productid=self.product,maincategoryid=self.category,subcategoryid=self.sub,brandid=self.brand,productsubname='Shirt - Blue',description='Cotton',qty=4,price=500,offerprice=0,offertype='None',size='M',color='Blue')
+        v2=ProductDetails.objects.create(productid=self.product,maincategoryid=self.category,subcategoryid=self.sub,brandid=self.brand,productsubname='Shirt - Red',description='Cotton',qty=2,price=500,offerprice=0,offertype='None',size='L',color='Red')
+        new_cat=MainCategory.objects.create(maincategoryname='Outerwear')
+        new_sub=MySubCategory.objects.create(maincategoryid=new_cat,subcategoryname='Overshirts')
+        new_brand=Brands.objects.create(brandname='Other')
+
+        # Mismatched category/subcategory is cleanly rejected.
+        bad=self.post('editproduct_data',{'id':self.product.pk,'maincategoryid':new_cat.pk,'subcategoryid':self.sub.pk,'brandid':new_brand.pk,'productname':'Linen Shirt','description':'Soft linen'})
+        self.assertEqual(bad.status_code,400)
+
+        result=self.post('editproduct_data',{'id':self.product.pk,'maincategoryid':new_cat.pk,'subcategoryid':new_sub.pk,'brandid':new_brand.pk,'productname':'Linen Shirt','description':'Soft linen'})
+        self.assertEqual(result.status_code,200,result.content)
+        self.assertEqual(result.json().get('variants_updated'),2)
+        for v, expected_sub in [(v1,'Linen Shirt - Blue'),(v2,'Linen Shirt - Red')]:
+            v.refresh_from_db()
+            self.assertEqual((v.maincategoryid_id,v.subcategoryid_id,v.brandid_id),(new_cat.pk,new_sub.pk,new_brand.pk))
+            self.assertEqual(v.description,'Soft linen')
+            self.assertEqual(v.productsubname,expected_sub)
     def test_invalid_create_does_not_write_files(self):
         from pathlib import Path
         result=self.post('productdetails_submit',dict(self.data,price=0,icon=self.image()),'multipart')

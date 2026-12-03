@@ -194,15 +194,34 @@ def EditProductDetails_Data(request):
         return failure('Reload this variant before editing its stock.',400)
     if expected!=variant.qty:
         return failure('Stock changed while this form was open. Close and refresh the list before saving.',409)
-    if TryOrderItem.objects.filter(product_details=variant).exists() and any(str(getattr(variant,key+'_id') if key in ('productid','maincategoryid','subcategoryid','brandid') else getattr(variant,key))!=str(request.data.get(key)) for key in ('productid','maincategoryid','subcategoryid','brandid','size','color')):
-        return failure('An ordered variant cannot change product, category, brand, size or colour. Create a new variant instead.',409)
+
+    main_id = request.data.get('maincategoryid')
+    sub_id = request.data.get('subcategoryid')
+    if main_id and sub_id:
+        from .models import MySubCategory
+        sub = MySubCategory.objects.filter(pk=sub_id).first()
+        if sub and str(sub.maincategoryid_id) != str(main_id):
+            return JsonResponse({
+                'status': False,
+                'message': 'Selected subcategory does not belong to the chosen category.',
+                'errors': {'subcategoryid': ['Choose a subcategory under the selected category.']},
+            }, status=400)
+
+    old_product_id = variant.productid_id
     edit_data={key:_field_value(request, key) for key in FIELDS}
     serializer=ProductDetailsSerializer(variant,data=edit_data,partial=True)
     if not serializer.is_valid():
         return JsonResponse({'status':False,'message':'Check variant fields.','errors':serializer.errors},status=400)
-    serializer.save()
-    if variant.productid_id:
+    try:
+        with transaction.atomic():
+            serializer.save()
+    except IntegrityError:
+        return failure('This product, colour, and size already exists.',409)
+    if old_product_id:
+        cache.delete(f"product_details_{old_product_id}")
+    if variant.productid_id and variant.productid_id != old_product_id:
         cache.delete(f"product_details_{variant.productid_id}")
+    cache.delete('user_home_bootstrap_v1')
     return JsonResponse({'status':True,'message':'Variant updated.'})
 
 @api_view(['POST'])
