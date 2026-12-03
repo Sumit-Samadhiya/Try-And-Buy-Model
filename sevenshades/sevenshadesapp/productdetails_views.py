@@ -230,10 +230,12 @@ def DeleteProductDetails_Data(request):
     ProductDetails.objects.filter(pk=request.data.get('id')).update(qty=F('qty'))
     variant=ProductDetails.objects.select_for_update().filter(pk=request.data.get('id')).first()
     if not variant: return failure('Variant not found.',404)
-    if TryOrderItem.objects.filter(product_details=variant).exists():
-        return failure('This variant is linked to orders and must be kept for stock and return tracking.',409)
+    if TryOrderItem.objects.filter(product_details=variant, stock_reserved=True).exists():
+        return failure('This variant is reserved in an active trial order. Complete, return, or cancel that order first.',409)
+    TryOrderItem.objects.filter(product_details=variant, stock_reserved=False).update(product_details=None)
     pid = variant.productid_id
     variant.delete()
     if pid:
         cache.delete(f"product_details_{pid}")
+    cache.delete('user_home_bootstrap_v1')
     return JsonResponse({'status':True,'message':'Variant deleted.'})

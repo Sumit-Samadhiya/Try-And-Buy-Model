@@ -59,10 +59,11 @@ class CatalogTests(TestCase):
     def test_parent_and_order_linked_variants_protected(self):
         variant=self.variant()
         sibling=ProductDetails.objects.create(productid=self.product,maincategoryid=self.category,subcategoryid=self.sub,brandid=self.brand,productsubname='Shirt - Red',description='Cotton',qty=6,price=500,offerprice=0,offertype='None',size='L',color='Red')
-        self.assertEqual(self.post('deleteproductdata',{'id':self.product.pk}).status_code,409)
         order=TryOrder.objects.create(order_id='CATALOG1',mobileno='9000000056')
-        item=TryOrderItem.objects.create(try_order=order,product_details=variant,product_name=self.product.productname,brand_name=self.brand.brandname,size='M',color='Blue',qty=1)
+        item=TryOrderItem.objects.create(try_order=order,product_details=variant,product_name=self.product.productname,brand_name=self.brand.brandname,size='M',color='Blue',qty=1,stock_reserved=True)
+        # Active stock reservation protects both the variant and parent product from deletion.
         self.assertEqual(self.post('deleteproductdetails',{'id':variant.pk}).status_code,409)
+        self.assertEqual(self.post('deleteproductdata',{'id':self.product.pk}).status_code,409)
 
         # Editing an ordered variant updates ONLY that variant while preserving order history snapshots.
         other_cat=MainCategory.objects.create(maincategoryname='Women')
@@ -75,6 +76,18 @@ class CatalogTests(TestCase):
         self.assertEqual((variant.maincategoryid_id,variant.subcategoryid_id,variant.brandid_id,variant.productid_id,variant.size,variant.color),(other_cat.pk,other_sub.pk,other_brand.pk,other_prod.pk,'XL','Navy'))
         self.assertEqual((sibling.maincategoryid_id,sibling.brandid_id,sibling.productid_id,sibling.size,sibling.color),(self.category.pk,self.brand.pk,self.product.pk,'L','Red'))
         self.assertEqual((self.product.maincategoryid_id,self.product.brandid_id),(self.category.pk,self.brand.pk))
+        self.assertEqual((item.product_name,item.brand_name,item.size,item.color),('Shirt','Test','M','Blue'))
+
+        # Once reservation ends (settled/cancelled), direct product deletion removes product AND all its variants.
+        TryOrderItem.objects.filter(pk=item.pk).update(stock_reserved=False)
+        ProductDetails.objects.filter(pk=variant.pk).update(productid=self.product)
+        del_res=self.post('deleteproductdata',{'id':self.product.pk})
+        self.assertEqual(del_res.status_code,200,del_res.content)
+        self.assertEqual(del_res.json().get('variants_deleted'),2)
+        self.assertFalse(Product.objects.filter(pk=self.product.pk).exists())
+        self.assertFalse(ProductDetails.objects.filter(pk__in=[variant.pk,sibling.pk]).exists())
+        item.refresh_from_db()
+        self.assertIsNone(item.product_details_id)
         self.assertEqual((item.product_name,item.brand_name,item.size,item.color),('Shirt','Test','M','Blue'))
 
     def test_parent_edit_updates_all_variants(self):

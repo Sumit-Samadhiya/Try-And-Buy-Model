@@ -1259,7 +1259,11 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
       <Dialog open={!!deleting} onClose={() => !removing && setDeleting(null)}>
         <DialogTitle>Delete this {deletingIsVariant ? 'variant' : 'product'}?</DialogTitle>
         <DialogContent>
-          <Typography mb={2}>This cannot be undone. Products with variants and variants used in orders cannot be deleted.</Typography>
+          <Typography mb={2}>
+            {deletingIsVariant
+              ? 'This cannot be undone. Deleting this variant removes only this variant (variants reserved in an active order cannot be deleted).'
+              : 'This cannot be undone. Deleting this product will also delete all of its variants (unless reserved in an active order).'}
+          </Typography>
           <Button color="error" disabled={removing} onClick={remove}>Confirm delete</Button>
           <Button disabled={removing} onClick={() => setDeleting(null)}>Cancel</Button>
         </DialogContent>

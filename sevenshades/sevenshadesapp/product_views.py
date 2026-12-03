@@ -3,7 +3,7 @@ from django.db import transaction
 from django.db.models import F, Avg, Count, Prefetch
 from django.http import JsonResponse
 from rest_framework.decorators import api_view
-from .models import MySubCategory, Product, ProductDetails
+from .models import MySubCategory, Product, ProductDetails, TryOrderItem
 from .serializer import MySubCategoryGetSerializer, ProductSerializer, ProductGetSerializer
 from .security import failure
 
@@ -138,8 +138,25 @@ def DeleteProduct_Data(request):
     Product.objects.filter(pk=request.data.get('id')).update(productname=F('productname'))
     product=Product.objects.select_for_update().filter(pk=request.data.get('id')).first()
     if not product: return failure('Product not found.',404)
-    if ProductDetails.objects.filter(productid=product).exists():
-        return failure('This product has variants. Remove unused variants first; order-linked variants must be kept.',409)
+
+    variants = list(ProductDetails.objects.select_for_update().filter(productid=product))
+    variant_ids = [v.pk for v in variants]
+    if variant_ids and TryOrderItem.objects.filter(product_details_id__in=variant_ids, stock_reserved=True).exists():
+        return failure('This product has variants reserved in an active trial order. Complete, return, or cancel that order first.', 409)
+
+    if variant_ids:
+        # Preserve historical order snapshots on TryOrderItem before removing variants.
+        TryOrderItem.objects.filter(product_details_id__in=variant_ids, stock_reserved=False).update(product_details=None)
+        ProductDetails.objects.filter(pk__in=variant_ids).delete()
+
+    pid = product.pk
     product.delete()
+    cache.delete(f'product_details_{pid}')
     cache.delete('user_home_bootstrap_v1')
-    return JsonResponse({'status':True,'message':'Product deleted.'})
+    count = len(variant_ids)
+    msg = (
+        f'Product and {count} variant{"s" if count != 1 else ""} deleted.'
+        if count
+        else 'Product deleted.'
+    )
+    return JsonResponse({'status': True, 'message': msg, 'variants_deleted': count})
