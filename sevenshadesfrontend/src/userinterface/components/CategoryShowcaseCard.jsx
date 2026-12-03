@@ -27,7 +27,8 @@ function ShowcaseItemCard({ item, index, badgeText, subtext, maintext, effective
                     priority={index < 2}
                     alt={maintext ? `${maintext} - Doorstep Try & Buy` : 'Fashion item - Doordrape'}
                     className="csc-img"
-                    paused={hovered}
+                    hovered={hovered}
+                    lockPrimary={Boolean(item.showcase_image)}
                 />
                 {badgeText && <span className="csc-badge-pill">{badgeText}</span>}
             </div>

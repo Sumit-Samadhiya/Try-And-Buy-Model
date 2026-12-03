@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import DynamicCardImage, { collectCardImages, pickSessionImageIndex } from './DynamicCardImage';
 import ProductByCategory from './ProductByCategory';
 
 const mockNavigate = jest.fn();
@@ -35,20 +36,11 @@ function makeProduct(id, overrides = {}) {
   };
 }
 
-function setVisibility(state) {
-  Object.defineProperty(document, 'visibilityState', {
-    configurable: true,
-    value: state,
-  });
-  document.dispatchEvent(new Event('visibilitychange'));
-}
-
-describe('ProductByCategory dynamic cards', () => {
+describe('ProductByCategory single-image session selection', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     mockNavigate.mockReset();
     localStorage.clear();
-    setVisibility('visible');
     window.matchMedia = jest.fn().mockImplementation((query) => ({
       matches: false,
       media: query,
@@ -61,94 +53,107 @@ describe('ProductByCategory dynamic cards', () => {
     jest.useRealTimers();
   });
 
-  test('starts each adjacent card on productIndex % images.length with eager/lazy loading and 1 initial img', () => {
+  test('renders exactly 1 image per card from first 3 images with eager/lazy attributes', () => {
     const products = [0, 1, 2, 3, 4].map((i) => makeProduct(i + 1));
 
-    const { container } = render(
+    const { container, rerender } = render(
       <MemoryRouter>
         <ProductByCategory data={products} />
       </MemoryRouter>,
     );
 
-    const cards = container.querySelectorAll('.pbc-product-card');
-    expect(cards).toHaveLength(5);
-
-    // Only 1 <img> per card initially (no 4x download penalty)
+    expect(container.querySelectorAll('.pbc-product-card')).toHaveLength(5);
     expect(container.querySelectorAll('img')).toHaveLength(5);
 
-    expect(screen.getByAltText('Kurti 1')).toHaveAttribute('src', 'p1-0.jpg');
-    expect(screen.getByAltText('Kurti 2')).toHaveAttribute('src', 'p2-1.jpg');
-    expect(screen.getByAltText('Kurti 3')).toHaveAttribute('src', 'p3-2.jpg');
-    expect(screen.getByAltText('Kurti 4')).toHaveAttribute('src', 'p4-3.jpg');
-    expect(screen.getByAltText('Kurti 5')).toHaveAttribute('src', 'p5-0.jpg');
+    const allowedFor = (id) => [`p${id}-0.jpg`, `p${id}-1.jpg`, `p${id}-2.jpg`];
+    const initialSrcs = products.map((p) => {
+      const img = screen.getByAltText(p.productname);
+      const src = img.getAttribute('src');
+      expect(allowedFor(p.id)).toContain(src);
+      return src;
+    });
+
+    // Re-rendering in the same session preserves each card's chosen image (no jump on filter/sort)
+    rerender(
+      <MemoryRouter>
+        <ProductByCategory data={products} />
+      </MemoryRouter>,
+    );
+    products.forEach((p, idx) => {
+      expect(screen.getByAltText(p.productname)).toHaveAttribute('src', initialSrcs[idx]);
+    });
 
     expect(screen.getByAltText('Kurti 1')).toHaveAttribute('loading', 'eager');
     expect(screen.getByAltText('Kurti 4')).toHaveAttribute('loading', 'eager');
     expect(screen.getByAltText('Kurti 5')).toHaveAttribute('loading', 'lazy');
   });
 
-  test('auto-cycles with per-card offset, crossfade classes, hover pause, and visibilityState pause', () => {
-    const products = [makeProduct(10), makeProduct(20)];
+  test('collectCardImages limits pool to 3 images and pickSessionImageIndex spreads across visits while honoring lockPrimary', () => {
+    const product = makeProduct(42);
+    expect(collectCardImages(product)).toEqual(['p42-0.jpg', 'p42-1.jpg', 'p42-2.jpg']);
 
+    const seenIndexes = new Set([
+      pickSessionImageIndex(product, 0, 4, false, 1),
+      pickSessionImageIndex(product, 0, 4, false, 2),
+      pickSessionImageIndex(product, 0, 4, false, 3),
+    ]);
+    expect(seenIndexes).toEqual(new Set([0, 1, 2]));
+    expect(pickSessionImageIndex(product, 0, 4, true, 99)).toBe(0);
+
+    // Explicitly renders locked showcase image when lockPrimary is true
+    const { container } = render(
+      <DynamicCardImage
+        item={{ ...product, showcase_image: 'curated.jpg' }}
+        lockPrimary
+        alt="Showcase Item"
+      />,
+    );
+    expect(container.querySelectorAll('img')).toHaveLength(1);
+    expect(screen.getByAltText('Showcase Item')).toHaveAttribute('src', 'curated.jpg');
+  });
+
+  test('never loads extra images without intentional hover, and shows hover angle smoothly on dwell', () => {
+    const product = makeProduct(10);
     const { container } = render(
       <MemoryRouter>
-        <ProductByCategory data={products} />
+        <ProductByCategory data={[product]} />
       </MemoryRouter>,
     );
 
-    const img1 = () => screen.getByAltText('Kurti 10');
-    const img2 = () => screen.getByAltText('Kurti 20');
+    const card = container.querySelector('.pbc-product-card');
+    expect(container.querySelectorAll('img')).toHaveLength(1);
 
-    expect(img1()).toHaveAttribute('src', 'p10-0.jpg');
-    expect(img2()).toHaveAttribute('src', 'p20-1.jpg');
+    // Idle time alone never triggers background image fetching
+    act(() => {
+      jest.advanceTimersByTime(6000);
+    });
+    expect(container.querySelectorAll('img')).toHaveLength(1);
 
-    // Card 0 advances at 2500ms; Card 1 waits for +350ms stagger offset
+    // Quick sweep shorter than 120ms loads zero extra images
+    fireEvent.mouseEnter(card);
     act(() => {
-      jest.advanceTimersByTime(2550);
+      jest.advanceTimersByTime(60);
     });
-    expect(img1()).toHaveAttribute('src', 'p10-1.jpg');
-    expect(img1()).toHaveClass('dd-card-img--entering');
-    expect(container.querySelectorAll('.dd-card-img--leaving')).toHaveLength(1);
-    expect(img2()).toHaveAttribute('src', 'p20-1.jpg');
+    fireEvent.mouseLeave(card);
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(container.querySelectorAll('img')).toHaveLength(1);
 
-    // Card 1 advances at 2850ms; Card 0 crossfade cleanup finishes after 480ms
+    // Intentional hover (>= 120ms) reveals hover preview smoothly on load without blanking primary image
+    fireEvent.mouseEnter(card);
     act(() => {
-      jest.advanceTimersByTime(500);
+      jest.advanceTimersByTime(140);
     });
-    expect(img2()).toHaveAttribute('src', 'p20-2.jpg');
+    const imgs = container.querySelectorAll('img');
+    expect(imgs).toHaveLength(2);
+    const hoverImg = container.querySelector('.dd-card-img--hover');
+    expect(hoverImg).not.toHaveClass('is-ready');
+    fireEvent.load(hoverImg);
+    expect(hoverImg).toHaveClass('is-ready');
 
-    // Pause on hover for Card 0
-    const card0 = container.querySelectorAll('.pbc-product-card')[0];
-    fireEvent.mouseEnter(card0);
-    act(() => {
-      jest.advanceTimersByTime(5200);
-    });
-    expect(img1()).toHaveAttribute('src', 'p10-1.jpg');
-
-    // Resume on mouseLeave
-    fireEvent.mouseLeave(card0);
-    act(() => {
-      jest.advanceTimersByTime(2550);
-    });
-    expect(img1()).toHaveAttribute('src', 'p10-2.jpg');
-
-    // Pause when browser tab becomes hidden
-    act(() => {
-      setVisibility('hidden');
-    });
-    act(() => {
-      jest.advanceTimersByTime(5200);
-    });
-    expect(img1()).toHaveAttribute('src', 'p10-2.jpg');
-
-    // Resume when tab is visible again
-    act(() => {
-      setVisibility('visible');
-    });
-    act(() => {
-      jest.advanceTimersByTime(2550);
-    });
-    expect(img1()).toHaveAttribute('src', 'p10-3.jpg');
+    fireEvent.mouseLeave(card);
+    expect(container.querySelectorAll('img')).toHaveLength(1);
   });
 
   test('preserves card click, Select & Try at Home CTA, and Wishlist stopPropagation', () => {

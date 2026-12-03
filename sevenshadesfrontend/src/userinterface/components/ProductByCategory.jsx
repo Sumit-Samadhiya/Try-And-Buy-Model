@@ -66,7 +66,7 @@ export function ProductCard({ item, productIndex = 0, onNavigate, isWishlisted, 
                     priority={productIndex < 2}
                     alt={item.productname || 'Doordrape Product'}
                     className="pbc-product-image"
-                    paused={hovered}
+                    hovered={hovered}
                 />
             </div>
 

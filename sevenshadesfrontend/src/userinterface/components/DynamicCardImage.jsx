@@ -1,12 +1,38 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { responsiveImage } from '../../services/imageUrl';
 import './DynamicCardImage.css';
 
-const CYCLE_INTERVAL_MS = 2500;
-const STAGGER_STEP_MS = 350;
-const FADE_DURATION_MS = 480;
+const HOVER_DWELL_MS = 120;
+const MAX_POOL_SIZE = 3;
 
-export function collectCardImages(item, fallbackSrc = '') {
+const SESSION_SEED = (() => {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const key = 'dd_card_image_seed';
+      const existing = window.sessionStorage.getItem(key);
+      if (existing !== null && !Number.isNaN(Number(existing))) {
+        return Number(existing);
+      }
+      const next = Math.floor(Math.random() * 10000);
+      window.sessionStorage.setItem(key, String(next));
+      return next;
+    }
+  } catch {
+    // Ignore storage access errors in private contexts
+  }
+  return Math.floor(Math.random() * 10000);
+})();
+
+function hashVariantKey(input) {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function collectCardImages(item, fallbackSrc = '', limit = MAX_POOL_SIZE) {
   const seen = new Set();
   const list = [];
   const push = (raw) => {
@@ -17,22 +43,34 @@ export function collectCardImages(item, fallbackSrc = '') {
     }
   };
 
+  [fallbackSrc, item?.showcase_image].forEach((source) => {
+    if (source) String(source).split(',').forEach(push);
+  });
   if (Array.isArray(item?.images)) {
     item.images.forEach(push);
   }
-  [fallbackSrc, item?.showcase_image, item?.icon].forEach((source) => {
-    if (!source) return;
-    String(source).split(',').forEach(push);
-  });
+  if (item?.icon) {
+    String(item.icon).split(',').forEach(push);
+  }
 
-  return list.slice(0, 4);
+  return list.slice(0, limit);
+}
+
+export function pickSessionImageIndex(item, productIndex = 0, poolLength = 1, lockPrimary = false, seed = SESSION_SEED) {
+  const count = Math.min(poolLength, MAX_POOL_SIZE);
+  if (lockPrimary || count <= 1) return 0;
+
+  const hasVariantIdentity = item?.id !== undefined && item?.id !== null && item?.id !== '';
+  const variantKey = hasVariantIdentity
+    ? `${item.id}|${String(item?.color || '').toLowerCase()}`
+    : `slot:${productIndex}`;
+
+  return (hashVariantKey(variantKey) + Math.abs(Number(seed) || 0)) % count;
 }
 
 /**
- * Speed-safe dynamic product image crossfader:
- * - Renders only 1 initial <img> (at productIndex % images.length) so page load downloads stay 1x.
- * - Crossfades with a 2-slot opacity layer every ~2.5s + stagger, only while card is in viewport,
- *   browser tab is visible, and user is not hovering over the card.
+ * Single-image-per-card renderer with session-seeded variety from the first 3 images
+ * and zero-waste desktop hover preview (2nd angle fetches only on intentional hover).
  */
 export default function DynamicCardImage({
   item,
@@ -42,102 +80,57 @@ export default function DynamicCardImage({
   priority = false,
   alt = 'DoorDrape Product',
   className = '',
-  paused = false,
+  hovered = false,
+  lockPrimary = false,
+  sessionSeed = SESSION_SEED,
   sizes,
 }) {
-  const rootRef = useRef(null);
-  const images = useMemo(() => collectCardImages(item, primarySrc), [item, primarySrc]);
-  const imagesKey = images.join('|');
-  const startIdx = images.length > 1 ? productIndex % images.length : 0;
+  const pool = useMemo(() => collectCardImages(item, primarySrc, MAX_POOL_SIZE), [item, primarySrc]);
+  const poolKey = pool.join('|');
 
-  const [activeIdx, setActiveIdx] = useState(startIdx);
-  const [prevIdx, setPrevIdx] = useState(null);
-  const [inView, setInView] = useState(() => typeof IntersectionObserver !== 'function');
-  const [tabVisible, setTabVisible] = useState(
-    () => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'),
+  const chosenIdx = useMemo(
+    () => pickSessionImageIndex(item, productIndex, pool.length, lockPrimary, sessionSeed),
+    [item?.id, item?.color, productIndex, pool.length, lockPrimary, sessionSeed],
   );
 
-  useEffect(() => {
-    setActiveIdx(startIdx);
-    setPrevIdx(null);
-  }, [imagesKey, startIdx]);
+  const [showHoverPreview, setShowHoverPreview] = useState(false);
+  const [hoverReady, setHoverReady] = useState(false);
 
   useEffect(() => {
-    const node = rootRef.current;
-    if (!node || typeof IntersectionObserver !== 'function') return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry) setInView(Boolean(entry.isIntersecting));
-      },
-      { threshold: 0.15 },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+    setShowHoverPreview(false);
+    setHoverReady(false);
+  }, [poolKey, chosenIdx]);
 
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    const onVisibility = () => setTabVisible(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
+    if (!hovered || pool.length <= 1) {
+      setShowHoverPreview(false);
+      setHoverReady(false);
+      return undefined;
+    }
 
-  useEffect(() => {
-    if (prevIdx === null) return undefined;
-    const cleanup = setTimeout(() => setPrevIdx(null), FADE_DURATION_MS);
-    return () => clearTimeout(cleanup);
-  }, [prevIdx]);
+    const saveData =
+      typeof navigator !== 'undefined' &&
+      (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || ''));
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (saveData || reduced) return undefined;
 
-  useEffect(() => {
-    if (images.length <= 1 || paused || !inView || !tabVisible) return undefined;
-    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const saveData = typeof navigator !== 'undefined' && (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || ''));
-    if (reduced || saveData) return undefined;
+    const timer = setTimeout(() => {
+      setShowHoverPreview(true);
+    }, HOVER_DWELL_MS);
 
-    let intervalId = null;
-    const staggerDelay = (productIndex % 4) * STAGGER_STEP_MS;
-    const advance = () => {
-      setActiveIdx((curr) => {
-        const next = (curr + 1) % images.length;
-        setPrevIdx(curr);
-        return next;
-      });
-    };
+    return () => clearTimeout(timer);
+  }, [hovered, pool.length]);
 
-    const startTimer = setTimeout(() => {
-      advance();
-      intervalId = setInterval(advance, CYCLE_INTERVAL_MS);
-    }, CYCLE_INTERVAL_MS + staggerDelay);
-
-    return () => {
-      clearTimeout(startTimer);
-      if (intervalId) clearInterval(intervalId);
-    };
-  }, [images.length, paused, inView, tabVisible, productIndex]);
-
-  const activeSrc = images[activeIdx] || primarySrc || item?.icon || '';
-  const prevSrc = prevIdx !== null ? images[prevIdx] : null;
+  const activeSrc = pool[chosenIdx] || primarySrc || item?.icon || '';
+  const nextSrc = pool.length > 1 ? pool[(chosenIdx + 1) % pool.length] : null;
   const loadMode = eager ? 'eager' : 'lazy';
   const fetchPrioProps = priority ? { fetchpriority: 'high' } : {};
 
   return (
-    <div ref={rootRef} className="dd-card-media">
-      {prevSrc && prevSrc !== activeSrc && (
-        <img
-          key={`prev-${prevIdx}`}
-          width={480}
-          height={600}
-          {...responsiveImage(prevSrc, sizes)}
-          decoding="async"
-          loading={loadMode}
-          alt=""
-          aria-hidden="true"
-          className={`dd-card-img dd-card-img--leaving ${className}`.trim()}
-        />
-      )}
+    <div className="dd-card-media">
       <img
-        key={`active-${activeIdx}`}
         width={480}
         height={600}
         {...responsiveImage(activeSrc, sizes)}
@@ -145,17 +138,20 @@ export default function DynamicCardImage({
         loading={loadMode}
         {...fetchPrioProps}
         alt={alt}
-        className={`dd-card-img ${prevSrc && prevSrc !== activeSrc ? 'dd-card-img--entering' : 'dd-card-img--active'} ${className}`.trim()}
+        className={`dd-card-img dd-card-img--primary ${className}`.trim()}
       />
-      {images.length > 1 && (
-        <div className="dd-card-dots" aria-hidden="true">
-          {images.map((_, dotIdx) => (
-            <span
-              key={dotIdx}
-              className={`dd-card-dot${dotIdx === activeIdx ? ' is-active' : ''}`}
-            />
-          ))}
-        </div>
+      {showHoverPreview && nextSrc && nextSrc !== activeSrc && (
+        <img
+          width={480}
+          height={600}
+          {...responsiveImage(nextSrc, sizes)}
+          decoding="async"
+          loading="eager"
+          alt=""
+          aria-hidden="true"
+          onLoad={() => setHoverReady(true)}
+          className={`dd-card-img dd-card-img--hover ${hoverReady ? 'is-ready' : ''} ${className}`.trim()}
+        />
       )}
     </div>
   );
