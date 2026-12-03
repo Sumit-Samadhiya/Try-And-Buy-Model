@@ -631,7 +631,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
               </Typography>
               <Stack direction="row" gap={1} flexWrap="wrap">
                 <Button size="small" variant="contained" color="success" onClick={handlePasteFromClipboard} disabled={busy} sx={{ textTransform: 'none', fontWeight: 700 }}>
-                  📋 Paste Flow Text
+                  📋 Paste from Flow
                 </Button>
                 <Button size="small" variant="outlined" component="label" disabled={busy} sx={{ textTransform: 'none', fontWeight: 700, bgcolor: '#fff' }}>
                   📦 Import Flow Bundle (.json)

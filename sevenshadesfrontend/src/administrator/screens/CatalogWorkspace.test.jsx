@@ -213,7 +213,7 @@ test('auto-fill from Flow paste text and JSON bundle fills fields, matches categ
     configurable: true,
   });
 
-  fireEvent.click(screen.getByRole('button', { name: /Paste Flow Text/i }));
+  fireEvent.click(screen.getByRole('button', { name: /Paste from Flow/i }));
   const pasteField = await screen.findByPlaceholderText(/Paste Flow "Copy All Listing Text"/i);
   fireEvent.change(pasteField, {
     target: {
