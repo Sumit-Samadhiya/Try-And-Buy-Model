@@ -46,6 +46,7 @@ import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import Swal from 'sweetalert2';
 import { getData, postData } from '../../services/FetchDjangoApiServices';
 import imageUrl, { responsiveImage } from '../../services/imageUrl';
+import { subcategoryMatchesMainCategory } from './flowImportHelper';
 
 const TIER_COLORS = [
   { value: 'blue', label: 'Sapphire Blue', bg: '#eff6ff', text: '#2563eb' },
@@ -421,10 +422,9 @@ export default function BudgetBazaarManager() {
   const eligibleCount = useMemo(() => dealProducts.filter(p => p.default_visible).length, [dealProducts]);
   const hiddenCount = useMemo(() => dealProducts.filter(p => !p.is_visible).length, [dealProducts]);
 
-  const filteredSubcategories = subcategories.filter(sub => {
-    if (!formData.maincategoryid) return true;
-    return Number(sub.maincategoryid) === Number(formData.maincategoryid);
-  });
+  const filteredSubcategories = subcategories.filter(sub =>
+    subcategoryMatchesMainCategory(sub, formData.maincategoryid, categories)
+  );
 
   // Collect visual cover image options for the currently selected subcategory/category
   const coverPickerOptions = useMemo(() => {

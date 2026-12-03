@@ -35,7 +35,8 @@ def Product_Submit(request):
 
 @api_view(['POST'])
 def mysubcategory_list_by_maincategoryid(request):
-    rows=MySubCategory.objects.filter(maincategoryid=request.data.get('maincategoryid')).select_related('maincategoryid')
+    from .mysubcategory_views import subcategories_for_maincategory
+    rows=subcategories_for_maincategory(request.data.get('maincategoryid'))
     return JsonResponse({'status':True,'data':MySubCategoryGetSerializer(rows,many=True).data})
 
 def catalog_products():
@@ -77,8 +78,9 @@ def EditProduct_Data(request):
     main_id = request.data.get('maincategoryid')
     sub_id = request.data.get('subcategoryid')
     if main_id and sub_id:
+        from .mysubcategory_views import subcategory_matches_maincategory
         sub = MySubCategory.objects.filter(pk=sub_id).first()
-        if sub and str(sub.maincategoryid_id) != str(main_id):
+        if sub and not subcategory_matches_maincategory(sub, main_id):
             return JsonResponse({
                 'status': False,
                 'message': 'Selected subcategory does not belong to the chosen category.',

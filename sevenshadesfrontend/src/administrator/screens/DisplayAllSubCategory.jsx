@@ -33,6 +33,7 @@ export default function DisplayAllSubCategory(){
     const [id,setId]=useState('')
     const [mainCategoryId,setMainCategoryId]=useState('')
    const [subCategoryName,setSubCategoryName]=useState('')
+    const [forBoth,setForBoth]=useState(false)
     const [icon,setIcon]=useState({file:'icon1.png',bytes:''})
     const [formError,setFormError]=useState({icon:false})
     const [btnStatus,setBtnStatus]=useState(true)
@@ -60,6 +61,7 @@ export default function DisplayAllSubCategory(){
         setId(rowData.id)
         setMainCategoryId(rowData.maincategoryid.id)
         setSubCategoryName(rowData.subcategoryname)
+        setForBoth(Boolean(rowData.for_both))
         setIcon({file:imageUrl(rowData.icon),bytes:''})
         setTempIcon(imageUrl(rowData.icon))
         setOpen(true)
@@ -202,9 +204,13 @@ export default function DisplayAllSubCategory(){
                   <Chip
                     size="small"
                     color="primary"
-                    variant="outlined"
-                    label={rowData.maincategoryid?.maincategoryname || `ID #${rowData.maincategoryid?.id || rowData.maincategoryid}`}
-                    sx={{ fontWeight: 600, borderColor: '#064e3b', color: '#064e3b' }}
+                    variant={rowData.for_both ? 'filled' : 'outlined'}
+                    label={rowData.for_both
+                      ? 'Men & Women (For Both)'
+                      : (rowData.maincategoryid?.maincategoryname || `ID #${rowData.maincategoryid?.id || rowData.maincategoryid}`)}
+                    sx={rowData.for_both
+                      ? { fontWeight: 700, bgcolor: '#064e3b', color: '#ffffff' }
+                      : { fontWeight: 600, borderColor: '#064e3b', color: '#064e3b' }}
                   />
                 ),
               },
@@ -244,9 +250,10 @@ export default function DisplayAllSubCategory(){
     }
 
     const handleEditData = async () => {
-      var body = { id: id, subcategoryname: subCategoryName, maincategoryid: mainCategoryId };
+      var body = { id: id, subcategoryname: subCategoryName, maincategoryid: mainCategoryId, for_both: forBoth };
       var result = await postData('editmysubcategory_data', body);
       if (result.status) {
+        setOpen(false);
         Swal.fire({
           title: "The Seven Shades",
           text: result.message,
@@ -306,6 +313,30 @@ export default function DisplayAllSubCategory(){
                       <FormHelperText>{formError.maincategoryid}</FormHelperText>
                     )}
                   </FormControl>
+                </Grid>
+                <Grid item xs={12}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                    <Button
+                      type="button"
+                      variant={forBoth ? 'contained' : 'outlined'}
+                      size="small"
+                      onClick={() => setForBoth((prev) => !prev)}
+                      sx={{
+                        fontWeight: 700,
+                        bgcolor: forBoth ? '#064e3b' : 'transparent',
+                        borderColor: '#064e3b',
+                        color: forBoth ? '#ffffff' : '#064e3b',
+                        '&:hover': { bgcolor: forBoth ? '#047857' : 'rgba(6, 78, 59, 0.08)' },
+                      }}
+                    >
+                      {forBoth ? '✓ For Both (Men & Women)' : 'For Both (Men & Women)'}
+                    </Button>
+                    <Typography variant="caption" sx={{ color: '#64748b' }}>
+                      {forBoth
+                        ? 'Active: Visible under both Men and Women.'
+                        : 'Click to show under both Men and Women.'}
+                    </Typography>
+                  </Box>
                 </Grid>
                 <Grid item xs={12}>
                   <TextField

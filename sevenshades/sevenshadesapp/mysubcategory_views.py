@@ -1,16 +1,59 @@
 import logging
 from django.core.cache import cache
+from django.db.models import Q
 from django.shortcuts import render
 from django.http.response import JsonResponse
 from rest_framework.parsers import JSONParser
 from rest_framework import status
 
-from sevenshadesapp.models import MySubCategory
+from sevenshadesapp.models import MainCategory, MySubCategory
 from sevenshadesapp.serializer import MySubCategorySerializer
 from sevenshadesapp.serializer import MySubCategoryGetSerializer
 from rest_framework.decorators import api_view
 
 logger = logging.getLogger(__name__)
+
+
+def parse_bool_flag(value):
+    if isinstance(value, bool):
+        return value
+    return str(value or '').strip().lower() in ('true', '1', 'yes')
+
+
+def men_and_women_category_ids():
+    return set(
+        MainCategory.objects.filter(maincategoryname__iregex=r'^\s*(men|women)\s*$').values_list('id', flat=True)
+    )
+
+
+def subcategories_for_maincategory(maincategoryid):
+    if not maincategoryid:
+        return MySubCategory.objects.none()
+    try:
+        mid = int(maincategoryid)
+    except (TypeError, ValueError):
+        return MySubCategory.objects.none()
+    both_ids = men_and_women_category_ids()
+    if mid in both_ids and len(both_ids) >= 2:
+        return MySubCategory.objects.filter(
+            Q(maincategoryid_id=mid) | Q(for_both=True, maincategoryid_id__in=both_ids)
+        ).select_related('maincategoryid').order_by('id')
+    return MySubCategory.objects.filter(maincategoryid_id=mid).select_related('maincategoryid').order_by('id')
+
+
+def subcategory_matches_maincategory(sub, main_id):
+    if not sub or not main_id:
+        return True
+    try:
+        mid = int(main_id)
+    except (TypeError, ValueError):
+        return False
+    if sub.maincategoryid_id == mid:
+        return True
+    if not getattr(sub, 'for_both', False):
+        return False
+    both_ids = men_and_women_category_ids()
+    return mid in both_ids and sub.maincategoryid_id in both_ids
 
 
 @api_view(['GET','POST','DELETE'])
@@ -19,6 +62,8 @@ def MySubCategory_Submit(request):
         if request.method=='POST':
             from .upload_security import prepare_stored_image
             payload = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+            if 'for_both' in payload:
+                payload['for_both'] = parse_bool_flag(payload.get('for_both'))
             icon_file = request.FILES.get('icon')
             if icon_file and hasattr(icon_file, 'read'):
                 payload['icon'] = prepare_stored_image(icon_file, fallback_ext='.webp', max_dimension=1200, quality=88)
@@ -89,7 +134,10 @@ def EditMySubCategory_Data(request):
                     }, status=409)
             mysubcategory_data.maincategoryid_id = new_maincategory_id
             mysubcategory_data.subcategoryname = request.data['subcategoryname']
+            if 'for_both' in request.data:
+                mysubcategory_data.for_both = parse_bool_flag(request.data.get('for_both'))
             mysubcategory_data.save()
+            cache.delete('user_home_bootstrap_v1')
             return JsonResponse({"message": 'SubCategory Data Updated', "status": True}, safe=False)
         else:
             return JsonResponse({"message": 'Fail to update Data', "status": False}, safe=False)

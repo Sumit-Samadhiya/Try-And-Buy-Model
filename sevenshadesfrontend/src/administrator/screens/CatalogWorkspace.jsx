@@ -12,6 +12,7 @@ import {
   parseFlowInput,
   saveCatalogDefaults,
   sortCatalogFiles,
+  subcategoryMatchesMainCategory,
 } from './flowImportHelper';
 
 const idOf = value => String(value?.id ?? value ?? '');
@@ -271,7 +272,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
 
   const removeSizeRow = (size) => setSizeRows(previous => previous.filter(r => r.size !== size));
 
-  const subs = (catalog.subcategories || []).filter(item => idOf(item.maincategoryid) === values.maincategoryid);
+  const subs = (catalog.subcategories || []).filter(item => subcategoryMatchesMainCategory(item, values.maincategoryid, catalog.categories));
   const matchingProducts = (catalog.products || []).filter(item => idOf(item.maincategoryid) === values.maincategoryid && idOf(item.subcategoryid) === values.subcategoryid);
   const currentEditedProduct = (variant && row && values.productid && !matchingProducts.some(item => idOf(item.id) === values.productid))
     ? (catalog.products || []).find(item => idOf(item.id) === values.productid)

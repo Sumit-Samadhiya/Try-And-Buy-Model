@@ -199,8 +199,9 @@ def EditProductDetails_Data(request):
     sub_id = request.data.get('subcategoryid')
     if main_id and sub_id:
         from .models import MySubCategory
+        from .mysubcategory_views import subcategory_matches_maincategory
         sub = MySubCategory.objects.filter(pk=sub_id).first()
-        if sub and str(sub.maincategoryid_id) != str(main_id):
+        if sub and not subcategory_matches_maincategory(sub, main_id):
             return JsonResponse({
                 'status': False,
                 'message': 'Selected subcategory does not belong to the chosen category.',

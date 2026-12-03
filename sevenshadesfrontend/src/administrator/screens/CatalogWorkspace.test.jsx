@@ -300,4 +300,27 @@ test('editing a specific variant allows changing category, subcategory, brand an
   })));
 });
 
+test('subcategories marked for_both appear under both Men and Women in CatalogWorkspace', async () => {
+  const men = { id: 1, maincategoryname: 'Men' };
+  const women = { id: 2, maincategoryname: 'Women' };
+  const sharedSub = { id: 21, maincategoryid: men, subcategoryname: 'Unisex Hoodies', for_both: true };
+  getData.mockImplementation(async endpoint => ({
+    status: true,
+    data: {
+      maincategory_list: [men, women],
+      mysubcategory_list: [sharedSub],
+      brand_list: [brand],
+      product_list: [product],
+      productdetails_list: [variant],
+    }[endpoint],
+  }));
+
+  show({});
+  await screen.findByLabelText('Product name');
+
+  await choose('Category', 'Women');
+  await choose('Subcategory', 'Unisex Hoodies');
+  expect(screen.getByRole('combobox', { name: 'Subcategory' })).toHaveTextContent('Unisex Hoodies');
+});
+
 

@@ -28,6 +28,7 @@ export default function MySubCategory() {
   const [icon, setIcon] = useState({ file: 'icon1.png', bytes: '', fileName: '' });
   const [mainCategoryid, setMainCategoryid] = useState('');
   const [subCategoryName, setSubCategoryName] = useState("");
+  const [forBoth, setForBoth] = useState(false);
   const [formError, setFormError] = useState({});
   const [mainCategoryList, setMainCategoryList] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -47,6 +48,17 @@ export default function MySubCategory() {
     fetchAllMainCategory();
   }, []);
 
+  useEffect(() => {
+    if (forBoth && !mainCategoryid && mainCategoryList.length) {
+      const menOrWomen = mainCategoryList.find((c) => ['men', 'women'].includes(String(c.maincategoryname || '').trim().toLowerCase()));
+      const fallback = menOrWomen || mainCategoryList[0];
+      if (fallback) {
+        setMainCategoryid(fallback.id);
+        handleError('', 'maincategoryid');
+      }
+    }
+  }, [forBoth, mainCategoryid, mainCategoryList]);
+
   const handleChange = (event) => {
     const selectedFile = event.target.files?.[0];
     if (selectedFile) {
@@ -63,7 +75,25 @@ export default function MySubCategory() {
     setIcon({ file: 'icon1.png', bytes: '', fileName: '' });
     setMainCategoryid('');
     setSubCategoryName('');
+    setForBoth(false);
     setFormError({});
+  };
+
+  const handleToggleForBoth = () => {
+    const next = !forBoth;
+    setForBoth(next);
+    if (next) {
+      const menOrWomen = mainCategoryList.find((c) => ['men', 'women'].includes(String(c.maincategoryname || '').trim().toLowerCase()));
+      const selected = mainCategoryList.find((c) => String(c.id) === String(mainCategoryid));
+      const selectedName = String(selected?.maincategoryname || '').trim().toLowerCase();
+      if (!mainCategoryid || !['men', 'women'].includes(selectedName)) {
+        const fallback = menOrWomen || mainCategoryList[0];
+        if (fallback) {
+          setMainCategoryid(fallback.id);
+          handleError('', 'maincategoryid');
+        }
+      }
+    }
   };
 
   const handleError = (errormessage, label) => {
@@ -90,6 +120,7 @@ export default function MySubCategory() {
       const formData = new FormData();
       formData.append('maincategoryid', mainCategoryid);
       formData.append('subcategoryname', subCategoryName.trim());
+      formData.append('for_both', forBoth ? 'true' : 'false');
       formData.append('icon', icon.bytes);
       const result = await postData('mysubcategory_submit', formData);
       setLoading(false);
@@ -155,6 +186,31 @@ export default function MySubCategory() {
                 <FormHelperText>{formError.maincategoryid}</FormHelperText>
               )}
             </FormControl>
+          </Grid>
+
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+              <Button
+                type="button"
+                variant={forBoth ? 'contained' : 'outlined'}
+                size="small"
+                onClick={handleToggleForBoth}
+                sx={{
+                  fontWeight: 700,
+                  bgcolor: forBoth ? '#064e3b' : 'transparent',
+                  borderColor: '#064e3b',
+                  color: forBoth ? '#ffffff' : '#064e3b',
+                  '&:hover': { bgcolor: forBoth ? '#047857' : 'rgba(6, 78, 59, 0.08)' },
+                }}
+              >
+                {forBoth ? '✓ For Both (Men & Women)' : 'For Both (Men & Women)'}
+              </Button>
+              <Typography variant="caption" sx={{ color: '#64748b' }}>
+                {forBoth
+                  ? 'Active: This subcategory will appear under both Men and Women.'
+                  : 'Optional: Click to show this subcategory under both Men and Women.'}
+              </Typography>
+            </Box>
           </Grid>
 
           <Grid item xs={12}>

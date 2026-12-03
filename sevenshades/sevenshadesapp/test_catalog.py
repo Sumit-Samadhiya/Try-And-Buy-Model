@@ -339,3 +339,49 @@ class CatalogTests(TestCase):
         res_post = self.post('user_search_products', {'q': 'Cotton'})
         self.assertEqual(res_post.status_code, 200)
         self.assertTrue(res_post.json()['status'])
+
+    def test_subcategory_for_both_men_and_women(self):
+        men = MainCategory.objects.create(maincategoryname='Men')
+        women = MainCategory.objects.create(maincategoryname='Women')
+        kids = MainCategory.objects.create(maincategoryname='Kids')
+
+        res = self.post(
+            'mysubcategory_submit',
+            {'maincategoryid': men.pk, 'subcategoryname': 'Oversized Hoodies', 'for_both': 'true', 'icon': self.image()},
+            'multipart',
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertTrue(res.json()['status'])
+        hoodies = MySubCategory.objects.get(subcategoryname='Oversized Hoodies')
+        self.assertTrue(hoodies.for_both)
+
+        # Shared subcategory shows under BOTH Men and Women, and NOT under Kids.
+        for endpoint in ('user_mysubcategory_list_by_maincategoryid', 'product_mysubcategory_list_by_maincategoryid'):
+            men_subs = [s['subcategoryname'] for s in self.post(endpoint, {'maincategoryid': men.pk}).json()['data']]
+            women_subs = [s['subcategoryname'] for s in self.post(endpoint, {'maincategoryid': women.pk}).json()['data']]
+            kids_subs = [s['subcategoryname'] for s in self.post(endpoint, {'maincategoryid': kids.pk}).json()['data']]
+            self.assertIn('Oversized Hoodies', men_subs)
+            self.assertIn('Oversized Hoodies', women_subs)
+            self.assertNotIn('Oversized Hoodies', kids_subs)
+
+        # Editing an existing product to Women + shared Men/Women subcategory succeeds.
+        p_res = self.post('editproduct_data', {
+            'id': self.product.pk,
+            'maincategoryid': women.pk,
+            'subcategoryid': hoodies.pk,
+            'brandid': self.brand.pk,
+            'productname': 'Unisex Fleece Hoodie',
+            'description': 'Soft fleece',
+        })
+        self.assertEqual(p_res.status_code, 200, p_res.content)
+
+        # Toggling for_both back to False removes it from Women.
+        upd = self.post('editmysubcategory_data', {
+            'id': hoodies.pk,
+            'maincategoryid': men.pk,
+            'subcategoryname': 'Oversized Hoodies',
+            'for_both': False,
+        })
+        self.assertEqual(upd.status_code, 200, upd.content)
+        women_subs_after = [s['subcategoryname'] for s in self.post('user_mysubcategory_list_by_maincategoryid', {'maincategoryid': women.pk}).json()['data']]
+        self.assertNotIn('Oversized Hoodies', women_subs_after)

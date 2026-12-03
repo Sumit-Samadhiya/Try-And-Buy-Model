@@ -28,6 +28,7 @@ class MySubCategory(models.Model):
     maincategoryid=models.ForeignKey(MainCategory,on_delete=models.PROTECT,default=1)
     subcategoryname=models.CharField(max_length=70,blank=False,default='')
     icon=models.ImageField(upload_to='static/')
+    for_both=models.BooleanField(default=False)
 
 
 

@@ -2,6 +2,21 @@ const DEFAULTS_KEY = 'doordrape_admin_catalog_defaults_v1';
 
 const idOf = value => String(value?.id ?? value ?? '');
 
+export function subcategoryMatchesMainCategory(sub, mainCategoryId, categories = []) {
+  if (!sub) return false;
+  if (!mainCategoryId) return true;
+  const subMainId = idOf(sub.maincategoryid);
+  const targetId = idOf(mainCategoryId);
+  if (subMainId === targetId) return true;
+  if (!sub.for_both) return false;
+  const isMenOrWomen = (cid) => {
+    const cat = (categories || []).find(c => idOf(c.id) === idOf(cid));
+    const name = String(cat?.maincategoryname || '').trim().toLowerCase();
+    return name === 'men' || name === 'women';
+  };
+  return isMenOrWomen(targetId) && isMenOrWomen(subMainId);
+}
+
 const SHOT_ORDER_RULES = [
   { rank: 1, regex: /(?:^|_)1_|clean[_ ]?studio|ghost[_ ]?mannequin/i },
   { rank: 2, regex: /(?:^|_)2_|on[_ -]?model|lifestyle/i },
@@ -61,7 +76,7 @@ export function matchCategoryAndSubcategory(rawCategory = '', catalog = {}) {
   let bestSub = null;
   let bestScore = 0;
   const candidateSubs = matchedMain
-    ? subcategories.filter(s => idOf(s.maincategoryid) === idOf(matchedMain.id))
+    ? subcategories.filter(s => subcategoryMatchesMainCategory(s, matchedMain.id, categories))
     : subcategories;
 
   for (const sub of (candidateSubs.length ? candidateSubs : subcategories)) {

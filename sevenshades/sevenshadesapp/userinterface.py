@@ -30,8 +30,9 @@ def User_MainCategory_List(request):
 def user_mysubcategory_list_by_maincategoryid(request):
      try:
           if request.method=='POST':
+               from .mysubcategory_views import subcategories_for_maincategory
                maincategoryid=request.data['maincategoryid']
-               mysubcategory_list=MySubCategory.objects.all().filter(maincategoryid=maincategoryid)
+               mysubcategory_list=subcategories_for_maincategory(maincategoryid)
                mysubcategory_serializer_list=MySubCategoryGetSerializer(mysubcategory_list,many=True)
                return JsonResponse({"data":mysubcategory_serializer_list.data, "status":True})
           else:

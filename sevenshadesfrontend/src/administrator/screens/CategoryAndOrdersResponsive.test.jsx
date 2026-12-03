@@ -204,4 +204,72 @@ describe('Admin Forms & Responsive Tables', () => {
     expect(screen.getByText(/Add New Subcategory/i)).toBeInTheDocument();
     expect(screen.getByText('#25')).toBeInTheDocument();
   });
+
+  test('MySubCategory supports For Both (Men & Women) toggle button and DisplayAllSubCategory shows badge', async () => {
+    getData.mockImplementation(async (endpoint) => {
+      if (endpoint === 'maincategory_list') {
+        return {
+          status: true,
+          data: [
+            { id: 1, maincategoryname: 'Men' },
+            { id: 2, maincategoryname: 'Women' },
+          ],
+        };
+      }
+      if (endpoint === 'mysubcategory_list') {
+        return {
+          status: true,
+          data: [
+            {
+              id: 30,
+              subcategoryname: 'Oversized Hoodies',
+              maincategoryid: { id: 1, maincategoryname: 'Men' },
+              for_both: true,
+              icon: 'hoodies.png',
+            },
+          ],
+        };
+      }
+      return { status: true, data: [] };
+    });
+    postData.mockResolvedValue({ status: true, message: 'SubCategory Submitted Successfully' });
+    URL.createObjectURL = jest.fn(() => 'blob:subicon');
+
+    render(
+      <MemoryRouter>
+        <MySubCategory />
+      </MemoryRouter>
+    );
+
+    const forBothBtn = await screen.findByRole('button', { name: /For Both \(Men & Women\)/i });
+    await act(async () => {
+      await Promise.resolve();
+      fireEvent.click(forBothBtn);
+    });
+    expect(screen.getByText(/This subcategory will appear under both Men and Women/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Subcategory Name/i), {
+      target: { value: 'Unisex Hoodies' },
+    });
+    const fileInput = document.querySelector('input[type="file"]');
+    await act(async () => {
+      fireEvent.change(fileInput, {
+        target: { files: [new File(['img'], 'hoodie.png', { type: 'image/png' })] },
+      });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Submit Subcategory/i }));
+    });
+    expect(postData).toHaveBeenCalledWith('mysubcategory_submit', expect.any(FormData));
+    const submittedForm = postData.mock.calls[0][1];
+    expect(submittedForm.get('for_both')).toBe('true');
+
+    render(
+      <MemoryRouter>
+        <DisplayAllSubCategory />
+      </MemoryRouter>
+    );
+    expect(await screen.findByText('Men & Women (For Both)')).toBeInTheDocument();
+  });
 });

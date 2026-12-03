@@ -59,8 +59,8 @@ export default function Header() {
     };
 
     const getBrandsByCategory = async (sid) => {
-        const productsByCategory = await postData('user_products_maincategory', { maincategoryid: backgroundColor });
-        const filteredProducts = (productsByCategory?.data || []).filter((item) => item?.subcategoryid?.id === sid);
+        const productsBySub = await getData(`user_product_list?subcategoryid=${sid}&page=1&page_size=24`);
+        const filteredProducts = productsBySub?.data || [];
         const uniqueBrand = {};
         filteredProducts.forEach((item) => {
             if (item?.brandid?.id) {

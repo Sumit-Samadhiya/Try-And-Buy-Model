@@ -257,11 +257,11 @@ ENDPOINT_SCHEMAS = {
     },
     'mysubcategory_submit': {
         'required': ['maincategoryid', 'subcategoryname'],
-        'allowed': {'maincategoryid', 'subcategoryname'}
+        'allowed': {'maincategoryid', 'subcategoryname', 'for_both'}
     },
     'editmysubcategory_data': {
         'required': ['id', 'maincategoryid', 'subcategoryname'],
-        'allowed': {'id', 'maincategoryid', 'subcategoryname'}
+        'allowed': {'id', 'maincategoryid', 'subcategoryname', 'for_both'}
     },
     'editmysubcategory_icon': {
         'required': ['id'],
@@ -679,7 +679,7 @@ def validate_request(endpoint, data, files):
                     errors[key] = [f'Must be a valid decimal number between {min_val} and {max_val}.']
 
         # Boolean flags
-        if key in ('tag_intact', 'is_active', 'trial_fee_paid'):
+        if key in ('tag_intact', 'is_active', 'trial_fee_paid', 'for_both'):
             if type(value) is not bool and value not in ('true', 'false', 'True', 'False', 1, 0, '1', '0'):
                 errors[key] = ['Must be a boolean (true/false).']
 
@@ -743,11 +743,12 @@ def validate_request(endpoint, data, files):
                 found[field] = model.objects.filter(pk=data[field]).first()
                 if not found[field]:
                     errors[field] = ['This selection no longer exists.']
+        from .mysubcategory_views import subcategory_matches_maincategory
         sub = found.get('subcategoryid')
-        if sub and 'maincategoryid' in found and str(sub.maincategoryid_id) != str(data['maincategoryid']):
+        if sub and 'maincategoryid' in found and not subcategory_matches_maincategory(sub, data['maincategoryid']):
             errors['subcategoryid'] = ['Choose a subcategory belonging to this category.']
         product = found.get('productid')
-        if product:
+        if product and endpoint != 'editproductdetails_data':
             for field in ('maincategoryid', 'subcategoryid', 'brandid'):
                 if field in data and str(getattr(product, field + '_id')) != str(data[field]):
                     errors[field] = ['Must match the selected product.']

@@ -27,6 +27,7 @@ import {
 } from '@mui/material';
 import { getData, postData, serverURL } from '../../services/FetchDjangoApiServices';
 import imageUrl from '../../services/imageUrl';
+import { subcategoryMatchesMainCategory } from './flowImportHelper';
 import {
   composeStudioEcomPhoto,
   createFreeStudioPhoto,
@@ -120,7 +121,7 @@ export default function ShopkeeperIntakePanel({ catalog, onCatalogChanged }) {
   useEffect(() => () => Object.values(originalPreviews).forEach(u => URL.revokeObjectURL(u)), [originalPreviews]);
 
   const subs = useMemo(
-    () => (catalog?.subcategories || []).filter(s => idOf(s.maincategoryid) === String(maincategoryid)),
+    () => (catalog?.subcategories || []).filter(s => subcategoryMatchesMainCategory(s, maincategoryid, catalog?.categories)),
     [catalog, maincategoryid]
   );
 
