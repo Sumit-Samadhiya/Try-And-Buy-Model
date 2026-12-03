@@ -7,10 +7,16 @@ import { validateFields } from '../../services/validation';
 import imageUrl from '../../services/imageUrl';
 import ShopkeeperIntakePanel from './ShopkeeperIntakePanel';
 import ShowcaseManager from './ShowcaseManager';
+import {
+  loadCatalogDefaults,
+  parseFlowInput,
+  saveCatalogDefaults,
+  sortCatalogFiles,
+} from './flowImportHelper';
 
 const idOf = value => String(value?.id ?? value ?? '');
-const blank = {maincategoryid:'',subcategoryid:'',brandid:'',productid:'',productname:'',productsubname:'',description:'',qty:'0',price:'',offerprice:'0',color:'',size:'',offertype:'None',sku:''};
-const endpoints = variant => variant ? {list:'productdetails_list',create:'productdetails_submit',batch:'productdetails_batch_submit',edit:'editproductdetails_data',image:'editproductdetails_icon',remove:'deleteproductdetails',route:'productdetails',listRoute:'displayproductdetails'} : {list:'product_list',create:'product_submit',edit:'editproduct_data',image:'editproduct_icon',remove:'deleteproductdata',route:'product',listRoute:'displayallproduct'};
+const blank = { maincategoryid: '', subcategoryid: '', brandid: '', productid: '', productname: '', productsubname: '', description: '', qty: '0', price: '', offerprice: '0', color: '', size: '', offertype: 'None', sku: '' };
+const endpoints = variant => variant ? { list: 'productdetails_list', create: 'productdetails_submit', batch: 'productdetails_batch_submit', edit: 'editproductdetails_data', image: 'editproductdetails_icon', remove: 'deleteproductdetails', route: 'productdetails', listRoute: 'displayproductdetails' } : { list: 'product_list', create: 'product_submit', edit: 'editproduct_data', image: 'editproduct_icon', remove: 'deleteproductdata', route: 'product', listRoute: 'displayallproduct' };
 
 // Quick-select sizes for the variant matrix; admins may also add a custom size.
 const COMMON_SIZES = ['Free Size', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
@@ -179,12 +185,12 @@ function SizeMatrixSection({
   );
 }
 
-function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) {
+function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }) {
   const api = endpoints(variant);
   const defaultBrandId = !variant && (catalog.brands || []).length === 1 ? String(catalog.brands[0].id) : '';
   const initial = () => {
     if (row) {
-      return { ...blank, ...row, ...Object.fromEntries(['maincategoryid','subcategoryid','brandid','productid'].map(key => [key, idOf(row[key])])) };
+      return { ...blank, ...row, ...Object.fromEntries(['maincategoryid', 'subcategoryid', 'brandid', 'productid'].map(key => [key, idOf(row[key])])) };
     }
     if (parentProduct) {
       return {
@@ -205,6 +211,10 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
   const [createdProductId, setCreatedProductId] = useState('');
   const [variantNameEdited, setVariantNameEdited] = useState(false);
   const [quickFill, setQuickFill] = useState({ qty: '', price: '', offerprice: '0' });
+  const [flowPasteOpen, setFlowPasteOpen] = useState(false);
+  const [flowPasteText, setFlowPasteText] = useState('');
+  const [flowStatus, setFlowStatus] = useState('');
+  const [savedDefaults, setSavedDefaults] = useState(() => loadCatalogDefaults());
   const previews = useMemo(() => files.map(file => URL.createObjectURL(file)), [files]);
   useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews]);
 
@@ -392,7 +402,16 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     const batchRes = await postData('productdetails_batch_submit', batchForm);
     setBusy(false);
     if (batchRes && batchRes.status) {
+      const firstRow = variants[0] || {};
+      setSavedDefaults(saveCatalogDefaults({
+        brandid: prodPayload.brandid,
+        price: firstRow.price || quickFill.price,
+        offerprice: firstRow.offerprice || quickFill.offerprice || '0',
+        qty: firstRow.qty || quickFill.qty,
+        sizes: variants.map(v => v.size),
+      }));
       setCreatedProductId('');
+      setFlowStatus('');
       onSaved(`Product "${prodPayload.productname}" and ${variants.length} variant${variants.length === 1 ? '' : 's'} created successfully.`);
       setValues({ ...blank, brandid: defaultBrandId });
       setFiles([]); setFileKey(k => k + 1); setSizeRows([]); setCustomSize(''); setQuickFill({ qty: '', price: '', offerprice: '0' });
@@ -431,6 +450,14 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     const result = await postData(api.batch, body);
     setBusy(false);
     if (result.status) {
+      const firstRow = variants[0] || {};
+      setSavedDefaults(saveCatalogDefaults({
+        price: firstRow.price || quickFill.price,
+        offerprice: firstRow.offerprice || quickFill.offerprice || '0',
+        qty: firstRow.qty || quickFill.qty,
+        sizes: variants.map(v => v.size),
+      }));
+      setFlowStatus('');
       onSaved(result.message);
       setValues(initial()); setVariantNameEdited(false); setFiles([]); setFileKey(key => key + 1); setSizeRows([]); setCustomSize(''); setQuickFill({ qty: '', price: '', offerprice: '0' });
     } else {
@@ -491,10 +518,154 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
     else setMessage(result.message || 'Could not update images.');
   };
 
+  const applyParsedFlow = (rawInput) => {
+    const parsed = parseFlowInput(rawInput, catalog);
+    if (!parsed || (!parsed.productname && !parsed.color && !parsed.description && !parsed.files?.length)) {
+      setMessage('Could not recognize Flow listing fields. Copy text using "Copy All Listing Text" or upload a Flow JSON bundle.');
+      return false;
+    }
+    setMessage('');
+    setErrors({});
+    setVariantError('');
+
+    const defaults = loadCatalogDefaults();
+    const chosenPrice = parsed.price || defaults.price || quickFill.price || '';
+    const chosenOffer = parsed.offerprice !== '' ? parsed.offerprice : (defaults.offerprice ?? '0');
+    const chosenQty = parsed.qty || defaults.qty || quickFill.qty || '5';
+    const chosenSizes = parsed.sizes?.length ? parsed.sizes : (Array.isArray(defaults.sizes) && defaults.sizes.length ? defaults.sizes : ['S', 'M', 'L', 'XL']);
+
+    setValues(prev => {
+      const nextName = parsed.productname || prev.productname;
+      const nextColor = parsed.color || prev.color;
+      return {
+        ...prev,
+        maincategoryid: prev.maincategoryid || parsed.maincategoryid || (parentProduct ? idOf(parentProduct.maincategoryid) : ''),
+        subcategoryid: prev.subcategoryid || parsed.subcategoryid || (parentProduct ? idOf(parentProduct.subcategoryid) : ''),
+        brandid: prev.brandid || parsed.brandid || defaults.brandid || defaultBrandId,
+        productname: !variant ? nextName : prev.productname,
+        productsubname: variant ? suggestVariantName(parentProduct?.productname || nextName, nextColor) : prev.productsubname,
+        description: parsed.description || prev.description,
+        color: nextColor,
+        offertype: parsed.offertype || prev.offertype || 'None',
+      };
+    });
+
+    if (chosenPrice || chosenQty) {
+      setQuickFill({ qty: String(chosenQty), price: String(chosenPrice), offerprice: String(chosenOffer) });
+    }
+    if (useMatrix && chosenSizes.length) {
+      const nextRows = chosenSizes
+        .filter(sz => !existingSizes.has(sz.toLowerCase()))
+        .map(sz => newSizeRow(sz, chosenPrice, chosenQty, chosenOffer, parsed.sku || ''));
+      if (nextRows.length) setSizeRows(nextRows);
+    }
+    if (parsed.files?.length) {
+      setFiles(parsed.files);
+      setFileKey(k => k + 1);
+    }
+
+    const parts = [
+      parsed.productname && 'Title',
+      parsed.color && `Color (${parsed.color})`,
+      parsed.subcategoryid && 'Category matched',
+      parsed.files?.length && `${parsed.files.length} images attached`,
+      chosenSizes.length && `${chosenSizes.length} sizes pre-selected`,
+    ].filter(Boolean);
+    setFlowStatus(`Auto-filled from Flow: ${parts.join(' · ')}. Review price/stock and click Save.`);
+    setFlowPasteOpen(false);
+    setFlowPasteText('');
+    return true;
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (navigator?.clipboard?.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) {
+          if (applyParsedFlow(clip)) return;
+        }
+      }
+    } catch (_) {
+      // Clipboard permission denied — fall back to opening the inline paste box.
+    }
+    setFlowPasteOpen(true);
+  };
+
+  const handleImportFlowBundle = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      applyParsedFlow(text);
+    } catch (_) {
+      setMessage('Could not read the selected Flow bundle file.');
+    }
+  };
+
+  const applySavedQuickDefaults = () => {
+    const defaults = loadCatalogDefaults();
+    const p = defaults.price || quickFill.price || '';
+    const o = defaults.offerprice ?? '0';
+    const q = defaults.qty || quickFill.qty || '5';
+    const sizes = Array.isArray(defaults.sizes) && defaults.sizes.length ? defaults.sizes : ['S', 'M', 'L', 'XL'];
+    if (defaults.brandid) setValues(prev => ({ ...prev, brandid: prev.brandid }));
+    setQuickFill({ qty: String(q), price: String(p), offerprice: String(o) });
+    if (useMatrix) {
+      setSizeRows(sizes.filter(sz => !existingSizes.has(sz.toLowerCase())).map(sz => newSizeRow(sz, p, q, o)));
+    }
+    setFlowStatus(`Applied quick defaults (${sizes.join(', ')}${p ? `, ₹${p}` : ''}).`);
+  };
+
   return (
     <Box component="form" onSubmit={submit}>
       <Stack spacing={2}>
         {message && <Alert severity="error">{message}</Alert>}
+        {flowStatus && <Alert severity="success" onClose={() => setFlowStatus('')}>{flowStatus}</Alert>}
+
+        {!row && (
+          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: '#f0fdf4', borderColor: '#bbf7d0' }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} gap={1} alignItems={{ sm: 'center' }} justifyContent="space-between" flexWrap="wrap">
+              <Typography variant="body2" fontWeight={800} color="#064e3b">
+                ✨ Auto-Fill from Google Flow
+              </Typography>
+              <Stack direction="row" gap={1} flexWrap="wrap">
+                <Button size="small" variant="contained" color="success" onClick={handlePasteFromClipboard} disabled={busy} sx={{ textTransform: 'none', fontWeight: 700 }}>
+                  📋 Paste Flow Text
+                </Button>
+                <Button size="small" variant="outlined" component="label" disabled={busy} sx={{ textTransform: 'none', fontWeight: 700, bgcolor: '#fff' }}>
+                  📦 Import Flow Bundle (.json)
+                  <input type="file" hidden accept=".json,application/json" onChange={handleImportFlowBundle} />
+                </Button>
+                <Button size="small" variant="text" onClick={applySavedQuickDefaults} disabled={busy} sx={{ textTransform: 'none', fontWeight: 700 }}>
+                  ⚡ Apply Last Sizes/Price
+                </Button>
+              </Stack>
+            </Stack>
+            {flowPasteOpen && (
+              <Stack spacing={1} sx={{ mt: 1.5 }}>
+                <TextField
+                  multiline
+                  minRows={3}
+                  size="small"
+                  fullWidth
+                  placeholder='Paste Flow "Copy All Listing Text" or JSON here...'
+                  value={flowPasteText}
+                  onChange={e => setFlowPasteText(e.target.value)}
+                  sx={{ bgcolor: '#fff' }}
+                />
+                <Stack direction="row" gap={1}>
+                  <Button size="small" variant="contained" onClick={() => applyParsedFlow(flowPasteText)} disabled={!flowPasteText.trim()}>
+                    Apply &amp; Auto-Fill
+                  </Button>
+                  <Button size="small" onClick={() => { setFlowPasteOpen(false); setFlowPasteText(''); }}>
+                    Cancel
+                  </Button>
+                </Stack>
+              </Stack>
+            )}
+          </Paper>
+        )}
 
         {!variant && !row && (
           <Paper variant="outlined" sx={{ px: 2, py: 1, borderRadius: 2, bgcolor: 'action.hover' }}>
@@ -578,7 +749,7 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
         <Typography variant="body2">
           {row ? 'Replace images (optional)' : 'Product images'} · {(variant || createWithVariants) ? '1–10 images (first image is product cover)' : '1 image'}, up to 5 MB each
         </Typography>
-        <input key={fileKey} aria-label="Product images" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.gif" multiple={variant || createWithVariants} disabled={busy} onChange={event => { setFiles(Array.from(event.target.files || [])); setErrors(previous => ({ ...previous, icon: '' })); }} />
+        <input key={fileKey} aria-label="Product images" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.gif" multiple={variant || createWithVariants} disabled={busy} onChange={event => { setFiles(sortCatalogFiles(Array.from(event.target.files || []))); setErrors(previous => ({ ...previous, icon: '' })); }} />
         {errors.icon && <Alert severity="error">{errors.icon}</Alert>}
         <Stack direction="row" gap={1} flexWrap="wrap">
           {(files.length ? previews : (row?.icon || '').split(',').filter(Boolean).map(imageUrl)).map((url, index) => (
@@ -606,7 +777,7 @@ function ProductForm({variant, row, parentProduct, catalog, onSaved, onCancel}) 
   );
 }
 
-export default function CatalogWorkspace({variant = false, list = false}) {
+export default function CatalogWorkspace({ variant = false, list = false }) {
   const [catalog, setCatalog] = useState(null);
   const [activeTab, setActiveTab] = useState(variant ? 'variants' : 'products');
   const [error, setError] = useState('');
@@ -619,7 +790,7 @@ export default function CatalogWorkspace({variant = false, list = false}) {
   const [deleting, setDeleting] = useState(null);
   const [deletingIsVariant, setDeletingIsVariant] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [filters, setFilters] = useState({q: '', category: '', brand: '', stock: ''});
+  const [filters, setFilters] = useState({ q: '', category: '', brand: '', stock: '' });
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
   const [exportingFormat, setExportingFormat] = useState('');
@@ -881,27 +1052,61 @@ export default function CatalogWorkspace({variant = false, list = false}) {
             <ShowcaseManager categories={catalog.categories} />
           ) : (
             <Paper variant="outlined">
-            <TableContainer>
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    {isVariantsTab
-                      ? ['Product / Variant', 'Category / brand', 'Size / colour', 'Available', 'Price / offer', 'Actions'].map(text => <TableCell key={text}>{text}</TableCell>)
-                      : ['Product', 'Category / brand', 'Variants & Sizes', 'Actions'].map(text => <TableCell key={text}>{text}</TableCell>)
-                    }
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {filtered.slice(safePage * size, (safePage + 1) * size).map(row => {
-                    if (isVariantsTab) {
+              <TableContainer>
+                <Table>
+                  <TableHead>
+                    <TableRow>
+                      {isVariantsTab
+                        ? ['Product / Variant', 'Category / brand', 'Size / colour', 'Available', 'Price / offer', 'Actions'].map(text => <TableCell key={text}>{text}</TableCell>)
+                        : ['Product', 'Category / brand', 'Variants & Sizes', 'Actions'].map(text => <TableCell key={text}>{text}</TableCell>)
+                      }
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {filtered.slice(safePage * size, (safePage + 1) * size).map(row => {
+                      if (isVariantsTab) {
+                        return (
+                          <TableRow key={row.id}>
+                            <TableCell>
+                              <Stack direction="row" gap={2}>
+                                <Box component="img" src={imageUrl(row.icon)} alt="" sx={{ width: 48, height: 60, objectFit: 'cover', borderRadius: 1 }} />
+                                <Box>
+                                  <Typography fontWeight={700}>{row.productsubname || row.productname}</Typography>
+                                  <Typography variant="caption">#{row.id} {row.productid?.productname}</Typography>
+                                </Box>
+                              </Stack>
+                            </TableCell>
+                            <TableCell>
+                              {row.maincategoryid?.maincategoryname} / {row.subcategoryid?.subcategoryname}
+                              <Typography variant="caption" display="block">{row.brandid?.brandname}</Typography>
+                            </TableCell>
+                            <TableCell>{row.size} / {row.color}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={`${row.qty} pcs`}
+                                color={row.qty === 0 ? 'error' : row.qty <= 3 ? 'warning' : 'default'}
+                              />
+                            </TableCell>
+                            <TableCell>₹{row.price} / {row.offerprice ? '₹' + row.offerprice : 'No offer'}</TableCell>
+                            <TableCell>
+                              <Button onClick={() => { setSelected(row); setSelectedIsVariant(true); setSuccess(''); }}>Edit</Button>
+                              <Button color="error" onClick={() => { setDeleting(row); setDeletingIsVariant(true); }}>Delete</Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      }
+
+                      // MASTER PRODUCTS TAB: Shows product + attached variants + +Add Variant button
+                      const prodVariants = (catalog.variants || []).filter(v => idOf(v.productid?.id || v.productid) === idOf(row.id));
                       return (
                         <TableRow key={row.id}>
                           <TableCell>
                             <Stack direction="row" gap={2}>
                               <Box component="img" src={imageUrl(row.icon)} alt="" sx={{ width: 48, height: 60, objectFit: 'cover', borderRadius: 1 }} />
                               <Box>
-                                <Typography fontWeight={700}>{row.productsubname || row.productname}</Typography>
-                                <Typography variant="caption">#{row.id} {row.productid?.productname}</Typography>
+                                <Typography fontWeight={700}>{row.productname}</Typography>
+                                <Typography variant="caption">#{row.id} {row.description}</Typography>
                               </Box>
                             </Stack>
                           </TableCell>
@@ -909,97 +1114,63 @@ export default function CatalogWorkspace({variant = false, list = false}) {
                             {row.maincategoryid?.maincategoryname} / {row.subcategoryid?.subcategoryname}
                             <Typography variant="caption" display="block">{row.brandid?.brandname}</Typography>
                           </TableCell>
-                          <TableCell>{row.size} / {row.color}</TableCell>
                           <TableCell>
-                            <Chip
-                              size="small"
-                              label={`${row.qty} pcs`}
-                              color={row.qty === 0 ? 'error' : row.qty <= 3 ? 'warning' : 'default'}
-                            />
+                            <Stack direction="row" gap={0.5} flexWrap="wrap" alignItems="center">
+                              {prodVariants.map(v => (
+                                <Chip
+                                  key={v.id}
+                                  size="small"
+                                  label={`${v.color} ${v.size} (${v.qty})`}
+                                  onClick={() => { setSelected(v); setSelectedIsVariant(true); }}
+                                  sx={{ cursor: 'pointer', fontSize: '11px' }}
+                                />
+                              ))}
+                              {!prodVariants.length && (
+                                <Typography variant="caption" color="text.secondary">
+                                  No variants yet
+                                </Typography>
+                              )}
+                            </Stack>
                           </TableCell>
-                          <TableCell>₹{row.price} / {row.offerprice ? '₹' + row.offerprice : 'No offer'}</TableCell>
                           <TableCell>
-                            <Button onClick={() => { setSelected(row); setSelectedIsVariant(true); setSuccess(''); }}>Edit</Button>
-                            <Button color="error" onClick={() => { setDeleting(row); setDeletingIsVariant(true); }}>Delete</Button>
+                            <Stack direction="row" gap={0.5}>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={() => setCreatingVariantFor(row)}
+                                sx={{ fontWeight: 700 }}
+                              >
+                                + Variant
+                              </Button>
+                              <Button size="small" onClick={() => { setSelected(row); setSelectedIsVariant(false); setSuccess(''); }}>
+                                Edit
+                              </Button>
+                              <Button size="small" color="error" onClick={() => { setDeleting(row); setDeletingIsVariant(false); }}>
+                                Delete
+                              </Button>
+                            </Stack>
                           </TableCell>
                         </TableRow>
                       );
-                    }
-
-                    // MASTER PRODUCTS TAB: Shows product + attached variants + +Add Variant button
-                    const prodVariants = (catalog.variants || []).filter(v => idOf(v.productid?.id || v.productid) === idOf(row.id));
-                    return (
-                      <TableRow key={row.id}>
-                        <TableCell>
-                          <Stack direction="row" gap={2}>
-                            <Box component="img" src={imageUrl(row.icon)} alt="" sx={{ width: 48, height: 60, objectFit: 'cover', borderRadius: 1 }} />
-                            <Box>
-                              <Typography fontWeight={700}>{row.productname}</Typography>
-                              <Typography variant="caption">#{row.id} {row.description}</Typography>
-                            </Box>
-                          </Stack>
-                        </TableCell>
-                        <TableCell>
-                          {row.maincategoryid?.maincategoryname} / {row.subcategoryid?.subcategoryname}
-                          <Typography variant="caption" display="block">{row.brandid?.brandname}</Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Stack direction="row" gap={0.5} flexWrap="wrap" alignItems="center">
-                            {prodVariants.map(v => (
-                              <Chip
-                                key={v.id}
-                                size="small"
-                                label={`${v.color} ${v.size} (${v.qty})`}
-                                onClick={() => { setSelected(v); setSelectedIsVariant(true); }}
-                                sx={{ cursor: 'pointer', fontSize: '11px' }}
-                              />
-                            ))}
-                            {!prodVariants.length && (
-                              <Typography variant="caption" color="text.secondary">
-                                No variants yet
-                              </Typography>
-                            )}
-                          </Stack>
-                        </TableCell>
-                        <TableCell>
-                          <Stack direction="row" gap={0.5}>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              onClick={() => setCreatingVariantFor(row)}
-                              sx={{ fontWeight: 700 }}
-                            >
-                              + Variant
-                            </Button>
-                            <Button size="small" onClick={() => { setSelected(row); setSelectedIsVariant(false); setSuccess(''); }}>
-                              Edit
-                            </Button>
-                            <Button size="small" color="error" onClick={() => { setDeleting(row); setDeletingIsVariant(false); }}>
-                              Delete
-                            </Button>
-                          </Stack>
-                        </TableCell>
+                    })}
+                    {!filtered.length && (
+                      <TableRow>
+                        <TableCell colSpan={isVariantsTab ? 6 : 4}>No products match these filters.</TableCell>
                       </TableRow>
-                    );
-                  })}
-                  {!filtered.length && (
-                    <TableRow>
-                      <TableCell colSpan={isVariantsTab ? 6 : 4}>No products match these filters.</TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-            <TablePagination
-              component="div"
-              count={filtered.length}
-              page={safePage}
-              rowsPerPage={size}
-              rowsPerPageOptions={[10, 20, 50]}
-              onPageChange={(_, value) => setPage(value)}
-              onRowsPerPageChange={e => { setSize(Number(e.target.value)); setPage(0); }}
-            />
-          </Paper>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+              <TablePagination
+                component="div"
+                count={filtered.length}
+                page={safePage}
+                rowsPerPage={size}
+                rowsPerPageOptions={[10, 20, 50]}
+                onPageChange={(_, value) => setPage(value)}
+                onRowsPerPageChange={e => { setSize(Number(e.target.value)); setPage(0); }}
+              />
+            </Paper>
           )}
         </>
       )}
