@@ -1,11 +1,27 @@
 import { collectionUrl, collectionFromSearch } from '../../services/collectionUrl';
 import { catalogData } from "../../services/FetchDjangoApiServices";
+import useWishlist from '../../services/useWishlist';
 import Header from "../components/Header";
 import CatalogSkeleton from "../components/CatalogSkeleton";
 import ProductByCategory from "../components/ProductByCategory";
 import Footer from "../components/Footer";
-import React, { useCallback, useEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+
+const effectivePriceOf = (item) => {
+    const offer = Number(item?.min_offerprice || item?.offerprice || 0);
+    const regular = Number(item?.min_price || item?.price || 0);
+    return offer > 0 && (regular === 0 || offer <= regular) ? offer : regular;
+};
+
+const discountPercentOf = (item) => {
+    const offer = Number(item?.min_offerprice || item?.offerprice || 0);
+    const regular = Number(item?.min_price || item?.price || 0);
+    if (offer > 0 && regular > offer) {
+        return Math.round(((regular - offer) / regular) * 100);
+    }
+    return 0;
+};
 
 export default function ProductPage(props) {
     const location = useLocation();
@@ -15,6 +31,14 @@ export default function ProductPage(props) {
     const [error, setError] = useState('');
     const [nextPage, setNextPage] = useState(null);
     const [loadingMore, setLoadingMore] = useState(false);
+    const [sortBy, setSortBy] = useState('relevance');
+    const [inStockOnly, setInStockOnly] = useState(false);
+    const [maxPriceCap, setMaxPriceCap] = useState(null);
+    const [selectedSize, setSelectedSize] = useState('');
+    const [selectedBrand, setSelectedBrand] = useState('');
+    const [savedOnly, setSavedOnly] = useState(false);
+    const [showTopBtn, setShowTopBtn] = useState(false);
+    const { isWishlisted, wishlist } = useWishlist();
     const requestVersion = useRef(0);
     useEffect(() => {
         if (!location.search && location.state?.pageView) navigate(collectionUrl(location.state), { replace: true });
@@ -112,9 +136,81 @@ export default function ProductPage(props) {
     }, [pageView, products, maxPrice, selection.searchQuery, selection.dealId, location.state]);
 
     useEffect(() => {
+        setSortBy('relevance');
+        setInStockOnly(false);
+        setMaxPriceCap(null);
+        setSelectedSize('');
+        setSelectedBrand('');
+        setSavedOnly(false);
         setPageView();
         return () => { requestVersion.current += 1; };
     }, [setPageView]);
+
+    useEffect(() => {
+        const onScroll = () => setShowTopBtn(window.scrollY > 520);
+        window.addEventListener('scroll', onScroll, { passive: true });
+        return () => window.removeEventListener('scroll', onScroll);
+    }, []);
+
+    const availableSizes = useMemo(() => {
+        const sizes = new Set();
+        productList.forEach((item) => {
+            (item?.available_sizes || []).forEach((s) => {
+                if (s) sizes.add(String(s));
+            });
+        });
+        return Array.from(sizes).slice(0, 8);
+    }, [productList]);
+
+    const availableBrands = useMemo(() => {
+        const brands = new Set();
+        productList.forEach((item) => {
+            const name = item?.brandname || item?.brandid?.brandname;
+            if (name) brands.add(String(name));
+        });
+        return Array.from(brands).sort();
+    }, [productList]);
+
+    const visibleProducts = useMemo(() => {
+        const hasActiveFilter = inStockOnly || maxPriceCap !== null || selectedSize || selectedBrand || savedOnly;
+        const base = hasActiveFilter
+            ? productList.filter((item) => {
+                if (inStockOnly && (item.is_available === false || item.variants_count === 0)) return false;
+                if (maxPriceCap !== null) {
+                    const price = effectivePriceOf(item);
+                    if (!price || price > maxPriceCap) return false;
+                }
+                if (selectedSize && !(item.available_sizes || []).some((s) => String(s).toLowerCase() === selectedSize.toLowerCase())) {
+                    return false;
+                }
+                if (selectedBrand) {
+                    const b = item.brandname || item.brandid?.brandname || '';
+                    if (b !== selectedBrand) return false;
+                }
+                if (savedOnly && !isWishlisted(item)) return false;
+                return true;
+            })
+            : productList;
+
+        if (sortBy === 'relevance') return base;
+        return [...base].sort((a, b) => {
+            if (sortBy === 'price_asc') return effectivePriceOf(a) - effectivePriceOf(b);
+            if (sortBy === 'price_desc') return effectivePriceOf(b) - effectivePriceOf(a);
+            if (sortBy === 'discount') return discountPercentOf(b) - discountPercentOf(a);
+            if (sortBy === 'rating') return Number(b.avg_rating || 0) - Number(a.avg_rating || 0);
+            return 0;
+        });
+    }, [productList, sortBy, inStockOnly, maxPriceCap, selectedSize, selectedBrand, savedOnly, isWishlisted]);
+
+    const hasFilters = sortBy !== 'relevance' || inStockOnly || maxPriceCap !== null || selectedSize || selectedBrand || savedOnly;
+    const clearFilters = () => {
+        setSortBy('relevance');
+        setInStockOnly(false);
+        setMaxPriceCap(null);
+        setSelectedSize('');
+        setSelectedBrand('');
+        setSavedOnly(false);
+    };
 
     return (
         <div style={{ backgroundColor: '#f8fafc', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -124,7 +220,7 @@ export default function ProductPage(props) {
             <div style={{
                 backgroundColor: '#ffffff',
                 borderBottom: '1px solid #e2e8f0',
-                padding: '24px 16px',
+                padding: '20px 16px',
             }}>
                 <div style={{
                     maxWidth: 1360,
@@ -143,21 +239,230 @@ export default function ProductPage(props) {
                             {getTitle()}
                         </h1>
                         <span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>
-                            {loading ? 'Loading items...' : `${productList.length} item${productList.length === 1 ? '' : 's'} available for Try & Buy`}
+                            {loading
+                                ? 'Loading items...'
+                                : hasFilters && visibleProducts.length !== productList.length
+                                    ? `Showing ${visibleProducts.length} of ${productList.length} styles`
+                                    : `${visibleProducts.length} item${visibleProducts.length === 1 ? '' : 's'} available for Try & Buy`}
                         </span>
                     </div>
                 </div>
             </div>
+
+            {/* Flipkart / Amazon / Meesho Sticky Sort & Filter Bar */}
+            {!loading && !error && productList.length > 0 && (
+                <div style={{
+                    backgroundColor: '#ffffff',
+                    borderBottom: '1px solid #e2e8f0',
+                    position: 'sticky',
+                    top: 68,
+                    zIndex: 20,
+                    padding: '10px 16px',
+                }}>
+                    <div style={{
+                        maxWidth: 1360,
+                        margin: '0 auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', scrollbarWidth: 'none' }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6, whiteSpace: 'nowrap' }}>
+                                Sort:
+                            </span>
+                            {[
+                                { id: 'relevance', label: 'Relevance' },
+                                { id: 'price_asc', label: 'Price: Low to High' },
+                                { id: 'price_desc', label: 'Price: High to Low' },
+                                { id: 'discount', label: 'Best Discount' },
+                                { id: 'rating', label: 'Top Rated' },
+                            ].map((opt) => {
+                                const active = sortBy === opt.id;
+                                return (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => setSortBy(opt.id)}
+                                        style={{
+                                            whiteSpace: 'nowrap',
+                                            padding: '6px 12px',
+                                            borderRadius: 999,
+                                            border: active ? '1px solid #064e3b' : '1px solid #cbd5e1',
+                                            backgroundColor: active ? '#064e3b' : '#ffffff',
+                                            color: active ? '#ffffff' : '#334155',
+                                            fontSize: 12.5,
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                                type="button"
+                                onClick={() => setInStockOnly((v) => !v)}
+                                style={{
+                                    padding: '5px 11px',
+                                    borderRadius: 8,
+                                    border: inStockOnly ? '1px solid #065f46' : '1px solid #e2e8f0',
+                                    backgroundColor: inStockOnly ? '#ecfdf5' : '#f8fafc',
+                                    color: inStockOnly ? '#065f46' : '#334155',
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                In Stock
+                            </button>
+
+                            {[499, 999].map((cap) => {
+                                const active = maxPriceCap === cap;
+                                return (
+                                    <button
+                                        key={cap}
+                                        type="button"
+                                        onClick={() => setMaxPriceCap(active ? null : cap)}
+                                        style={{
+                                            padding: '5px 11px',
+                                            borderRadius: 8,
+                                            border: active ? '1px solid #065f46' : '1px solid #e2e8f0',
+                                            backgroundColor: active ? '#ecfdf5' : '#f8fafc',
+                                            color: active ? '#065f46' : '#334155',
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        Under ₹{cap}
+                                    </button>
+                                );
+                            })}
+
+                            {wishlist.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSavedOnly((v) => !v)}
+                                    style={{
+                                        padding: '5px 11px',
+                                        borderRadius: 8,
+                                        border: savedOnly ? '1px solid #e11d48' : '1px solid #e2e8f0',
+                                        backgroundColor: savedOnly ? '#fff1f2' : '#f8fafc',
+                                        color: savedOnly ? '#be123c' : '#334155',
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    ♥ Saved ({wishlist.length})
+                                </button>
+                            )}
+
+                            {availableSizes.map((sz) => {
+                                const active = selectedSize === sz;
+                                return (
+                                    <button
+                                        key={sz}
+                                        type="button"
+                                        onClick={() => setSelectedSize(active ? '' : sz)}
+                                        style={{
+                                            padding: '5px 10px',
+                                            borderRadius: 8,
+                                            border: active ? '1px solid #0f172a' : '1px solid #e2e8f0',
+                                            backgroundColor: active ? '#0f172a' : '#f8fafc',
+                                            color: active ? '#ffffff' : '#334155',
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        Size {sz}
+                                    </button>
+                                );
+                            })}
+
+                            {availableBrands.length > 1 && (
+                                <select
+                                    aria-label="Filter by brand"
+                                    value={selectedBrand}
+                                    onChange={(e) => setSelectedBrand(e.target.value)}
+                                    style={{
+                                        padding: '5px 10px',
+                                        borderRadius: 8,
+                                        border: '1px solid #cbd5e1',
+                                        backgroundColor: '#ffffff',
+                                        color: '#0f172a',
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                    }}
+                                >
+                                    <option value="">All Brands</option>
+                                    {availableBrands.map((b) => (
+                                        <option key={b} value={b}>{b}</option>
+                                    ))}
+                                </select>
+                            )}
+
+                            {hasFilters && (
+                                <button
+                                    type="button"
+                                    onClick={clearFilters}
+                                    style={{
+                                        padding: '5px 11px',
+                                        borderRadius: 8,
+                                        border: 'none',
+                                        backgroundColor: '#fee2e2',
+                                        color: '#991b1b',
+                                        fontSize: 12,
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    Clear All
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Product Grid Content */}
             <main style={{ flexGrow: 1, paddingBottom: 48 }}>
                 {error ? (<div role="alert" style={{ padding: 32 }}>{error} <button onClick={() => setPageView(nextPage || 1)}>Retry</button></div>) : loading ? (
                     <CatalogSkeleton />
                 ) : (
-                    <ProductByCategory data={productList} />
+                    <ProductByCategory data={visibleProducts} />
                 )}
                 {!loading && nextPage && !error && <div style={{textAlign:'center', padding:24}}><button disabled={loadingMore} onClick={() => setPageView(nextPage)} style={{minHeight:44,padding:'10px 24px',borderRadius:10,cursor:'pointer'}}>{loadingMore ? 'Loading more...' : 'Load more products'}</button></div>}
             </main>
+
+            {showTopBtn && (
+                <button
+                    type="button"
+                    aria-label="Back to top"
+                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                    style={{
+                        position: 'fixed',
+                        bottom: 84,
+                        left: 18,
+                        zIndex: 40,
+                        padding: '10px 14px',
+                        borderRadius: 999,
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#0f172a',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        boxShadow: '0 6px 18px rgba(15, 23, 42, 0.25)',
+                    }}
+                >
+                    ↑ Top
+                </button>
+            )}
 
             <Footer />
         </div>

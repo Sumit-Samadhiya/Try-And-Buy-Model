@@ -1,15 +1,15 @@
-import DrapeyGuide from './userinterface/components/DrapeyGuide';
 import RouteSeo from './services/RouteSeo';
-import CustomerOrderNotifications from './services/CustomerOrderNotifications';
 import PageTracker from './services/PageTracker';
 import DoordrapeLoader from './userinterface/components/DoordrapeLoader';
 import CurtainIntro from './userinterface/components/CurtainIntro';
 import RequireSession from './services/RequireSession';
-import CookieConsent from './userinterface/components/CookieConsent';
 import { getData, clearCachedAccounts } from './services/FetchDjangoApiServices';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import { useDispatch } from 'react-redux';
 import {BrowserRouter,Routes,Route, Navigate} from 'react-router-dom'
+const DrapeyGuide = lazy(() => import('./userinterface/components/DrapeyGuide'));
+const CustomerOrderNotifications = lazy(() => import('./services/CustomerOrderNotifications'));
+const CookieConsent = lazy(() => import('./userinterface/components/CookieConsent'));
 const AdminLogin = lazy(() => import('./administrator/screens/AdminLogin'));
 const ForgotPassword = lazy(() => import('./userinterface/screens/ForgotPassword'));
 
@@ -61,7 +61,7 @@ function App() {
       <BrowserRouter>
       <RouteSeo />
       <PageTracker />
-      <CustomerOrderNotifications />
+      <Suspense fallback={null}><CustomerOrderNotifications /></Suspense>
       <Suspense fallback={<DoordrapeLoader fullPage text="Loading page..." role="status" />}><Routes>
         <Route path="/" element={<Home/>} />
         <Route element={<AdminLogin/>} path="/adminlogin"/>
@@ -88,8 +88,10 @@ function App() {
         <Route element={<TermsAndConditions />} path="/terms-and-conditions" />
         <Route path="*" element={<NotFound />} />
       </Routes></Suspense>
-      <DrapeyGuide />
-      <CookieConsent />
+      <Suspense fallback={null}>
+        <DrapeyGuide />
+        <CookieConsent />
+      </Suspense>
       </BrowserRouter>
     </div>
   );

@@ -41,3 +41,29 @@ test('loads the next batch only when requested and keeps existing products', asy
  expect(screen.queryByRole('button',{name:'Load more products'})).not.toBeInTheDocument();
  expect(catalogData).toHaveBeenLastCalledWith('user_product_list?page=2&page_size=12');
 });
+
+test('supports Flipkart-style instant sort and price/size quick filters', async () => {
+  catalogData.mockResolvedValue({
+    status: true,
+    data: [
+      { id: 1, productname: 'Premium Jacket', min_price: 1999, min_offerprice: 1499, available_sizes: ['L'], avg_rating: 4.1, brandname: 'Urban' },
+      { id: 2, productname: 'Value Tee', min_price: 799, min_offerprice: 399, available_sizes: ['M'], avg_rating: 4.8, brandname: 'Basic' },
+    ],
+  });
+  const { container } = render(<MemoryRouter initialEntries={['/productpage']}><ProductPage /></MemoryRouter>);
+  expect(await screen.findByText('Premium Jacket')).toBeInTheDocument();
+
+  // Sort Price: Low to High places ₹399 Value Tee before ₹1499 Premium Jacket
+  fireEvent.click(screen.getByRole('button', { name: 'Price: Low to High' }));
+  const namesAfterSort = Array.from(container.querySelectorAll('p')).map((p) => p.textContent);
+  expect(namesAfterSort).toEqual(['Value Tee', 'Premium Jacket']);
+
+  // Under ₹499 filter hides the ₹1499 jacket
+  fireEvent.click(screen.getByRole('button', { name: 'Under ₹499' }));
+  expect(screen.getByText('Value Tee')).toBeInTheDocument();
+  expect(screen.queryByText('Premium Jacket')).not.toBeInTheDocument();
+
+  // Clear All restores all loaded styles
+  fireEvent.click(screen.getByRole('button', { name: 'Clear All' }));
+  expect(screen.getByText('Premium Jacket')).toBeInTheDocument();
+});

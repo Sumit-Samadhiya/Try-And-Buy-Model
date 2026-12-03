@@ -1,6 +1,7 @@
 import logging
 from django.core.cache import cache
 from django.core.files.storage import default_storage
+from django.db.models import Prefetch
 from django.shortcuts import render
 from django.http.response import JsonResponse
 from rest_framework.parsers import JSONParser
@@ -11,6 +12,13 @@ from rest_framework.decorators import api_view
 
 logger = logging.getLogger(__name__)
 HOME_BOOTSTRAP_CACHE_KEY = 'user_home_bootstrap_v1'
+CATALOG_CACHE_CONTROL = 'public, max-age=30, stale-while-revalidate=120'
+
+
+def _cached_json(payload, **kwargs):
+    response = JsonResponse(payload, **kwargs)
+    response['Cache-Control'] = CATALOG_CACHE_CONTROL
+    return response
 
 
 @api_view(['GET','POST','DELETE'])
@@ -140,10 +148,12 @@ def MainCategory_List(request):
           return JsonResponse({"data":[],"status":False},safe=False)
      
 
-def serialize_flipkart_color_listings(products_qs):
+def serialize_flipkart_color_listings(products_qs, limit=None):
      from sevenshadesapp.serializer import MainCategorySerializer, MySubCategorySerializer, BrandsSerializer
      listings = []
      products = products_qs.select_related('maincategoryid', 'subcategoryid', 'brandid').prefetch_related('productdetails_set')
+     if limit:
+          products = products[:limit]
      for prod in products:
           variants = list(prod.productdetails_set.all())
           cat_data = MainCategorySerializer(prod.maincategoryid).data if prod.maincategoryid else None
@@ -279,7 +289,7 @@ def get_maincategory_showcase_listings(maincategoryid, limit=8, curated_only=Fal
      remaining = (limit - len(listings)) if limit else None
      if remaining is None or remaining > 0:
           extra_qs = Product.objects.filter(maincategoryid=maincategoryid).order_by('-pk')
-          for entry in serialize_flipkart_color_listings(extra_qs):
+          for entry in serialize_flipkart_color_listings(extra_qs, limit=limit):
                key = (entry['id'], (entry.get('color') or '').strip().lower())
                if key in used_listing_keys:
                     continue
@@ -301,13 +311,16 @@ def User_Products_Maincategory(request):
                if not maincategoryid:
                     return JsonResponse({"data": [], "status": False}, safe=False)
                try:
-                    limit_num = int(limit) if limit else 6
-                    if limit_num <= 0:
-                         limit_num = 6
+                    if limit in (None, ''):
+                         limit_num = None
+                    else:
+                         limit_num = int(limit)
+                         if limit_num <= 0:
+                              limit_num = 6
                except (ValueError, TypeError):
                     limit_num = 6
                data = get_maincategory_showcase_listings(maincategoryid, limit=limit_num, curated_only=curated_only)
-               return JsonResponse({"data": data, "status": True})
+               return _cached_json({"data": data, "status": True})
           else:
                return JsonResponse({"data":[],"status":False},safe=False)
      except Exception as e:
@@ -341,7 +354,7 @@ def User_ProductsDetails_By_Id(request):
           productdetails_serializer_list = ProductDetailsGetSerializer(productdetails_list, many=True)
           data = productdetails_serializer_list.data
           cache.set(cache_key, data, timeout=300)
-          return JsonResponse({"data": data, "status": True})
+          return _cached_json({"data": data, "status": True})
      except Exception as e:
           logger.exception('Error in User_ProductsDetails_By_Id: %s', e)
           return JsonResponse({"data":[],"status":False},safe=False)
@@ -374,7 +387,7 @@ def User_Product_List(request):
                pagination = {'next_page': page + 1 if len(ids) > size else None, 'page': page}
                product_list = product_list.filter(pk__in=ids[:size])
           data = serialize_flipkart_color_listings(product_list)
-          response = JsonResponse({'data': data, 'status': True, **pagination})
+          response = _cached_json({'data': data, 'status': True, **pagination})
           response['Server-Timing'] = f'catalog;dur={(perf_counter() - started) * 1000:.1f}'
           return response
      except Exception as e:
@@ -432,7 +445,30 @@ def get_deal_effective_products(deal):
 
 
 def _get_budget_bazaar_list_data():
-    deals = BudgetDeal.objects.filter(is_active=True).select_related('maincategoryid', 'subcategoryid').order_by('order_index', 'id')
+    deals = list(
+        BudgetDeal.objects.filter(is_active=True)
+        .select_related('maincategoryid', 'subcategoryid')
+        .order_by('order_index', 'id')
+    )
+    if not deals:
+        return []
+
+    # Load product pricing once across all deals to avoid N+1 per-deal scans.
+    prod_rows = list(
+        Product.objects.only('id', 'maincategoryid_id', 'subcategoryid_id')
+        .prefetch_related(Prefetch(
+            'productdetails_set',
+            queryset=ProductDetails.objects.only('id', 'productid_id', 'price', 'offerprice'),
+        ))
+    )
+    prod_meta = {}
+    for p in prod_rows:
+        variants = p.productdetails_set.all()
+        offerprices = [v.offerprice for v in variants if 0 < v.offerprice <= v.price]
+        prices = [v.price for v in variants if v.price > 0]
+        eff = min(offerprices) if offerprices else (min(prices) if prices else 0)
+        prod_meta[p.id] = (p.maincategoryid_id, p.subcategoryid_id, eff)
+
     data = []
     for d in deals:
         sub_icon = str(d.subcategoryid.icon).strip() if d.subcategoryid and d.subcategoryid.icon else ''
@@ -449,7 +485,26 @@ def _get_budget_bazaar_list_data():
         if not icon_url:
             icon_url = sub_icon or main_icon
 
-        prod_count = get_deal_effective_products(d).count()
+        included_ids = set(d.included_product_ids or [])
+        excluded_ids = set(d.excluded_product_ids or [])
+        if d.selection_mode == 'custom':
+            prod_count = sum(1 for pid in included_ids if pid in prod_meta)
+        else:
+            matched_ids = set()
+            for pid, (m_id, s_id, eff) in prod_meta.items():
+                if pid in excluded_ids:
+                    continue
+                if d.subcategoryid_id and s_id != d.subcategoryid_id:
+                    continue
+                if not d.subcategoryid_id and d.maincategoryid_id and m_id != d.maincategoryid_id:
+                    continue
+                if pid in included_ids or (eff > 0 and (d.max_price is None or d.max_price <= 0 or eff <= d.max_price)):
+                    matched_ids.add(pid)
+            for inc_id in included_ids:
+                if inc_id not in excluded_ids and inc_id in prod_meta:
+                    matched_ids.add(inc_id)
+            prod_count = len(matched_ids)
+
         data.append({
             'id': d.id,
             'title': d.title,
@@ -473,7 +528,7 @@ def _get_budget_bazaar_list_data():
 @api_view(['GET'])
 def User_Budget_Bazaar_List(request):
     try:
-        return JsonResponse({'data': _get_budget_bazaar_list_data(), 'status': True})
+        return _cached_json({'data': _get_budget_bazaar_list_data(), 'status': True})
     except Exception as e:
         logger.exception('Error in User_Budget_Bazaar_List: %s', e)
         return JsonResponse({'data': [], 'status': False}, safe=False)
@@ -507,7 +562,7 @@ def User_Home_Bootstrap(request):
     try:
         cached = cache.get(HOME_BOOTSTRAP_CACHE_KEY)
         if cached is not None:
-            return JsonResponse(cached)
+            return _cached_json(cached)
 
         banners = BannerSerializer(Banner.objects.all(), many=True).data
         subcategories = MySubCategorySerializer(MySubCategory.objects.all(), many=True).data
@@ -532,7 +587,7 @@ def User_Home_Bootstrap(request):
             'budget_deals': budget_deals,
         }
         cache.set(HOME_BOOTSTRAP_CACHE_KEY, payload, timeout=60)
-        return JsonResponse(payload)
+        return _cached_json(payload)
     except Exception as e:
         logger.exception('Error in User_Home_Bootstrap: %s', e)
         return JsonResponse({'status': False, 'message': 'Unable to load homepage collections.'}, status=500)

@@ -117,6 +117,40 @@
     border-radius: 6px;
 }
 
+.pbc-wishlist-btn {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    z-index: 3;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(226, 232, 240, 0.9);
+    background-color: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 17px;
+    line-height: 1;
+    color: #475569;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+    transition: transform 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+
+.pbc-wishlist-btn:hover {
+    transform: scale(1.08);
+    background-color: #ffffff;
+    color: #e11d48;
+}
+
+.pbc-wishlist-btn.is-active {
+    color: #e11d48;
+    border-color: #fecdd3;
+    background-color: #fff1f2;
+}
+
 /* Card Body & Visual Hierarchy */
 .pbc-card-body {
     padding: 14px 14px 16px;

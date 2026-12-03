@@ -66,7 +66,7 @@ const fetchCatalog = async (url, body) => {
     let result;
     if ((body === undefined || (base === 'user_productsdetails_by_id' && body?.productid) || (base === 'user_products_maincategory' && body?.maincategoryid)) &&
         ['doordrape.com', 'www.doordrape.com', 'try-and-buy-model.vercel.app'].includes(window.location.hostname) &&
-        ['user_home_bootstrap', 'user_banner_list', 'user_maincategory_list', 'user_subcategory_list', 'user_product_list', 'user_productsdetails_by_id', 'user_products_maincategory', 'user_budget_bazaar_list'].includes(base)) {
+        ['user_home_bootstrap', 'user_banner_list', 'user_maincategory_list', 'user_subcategory_list', 'user_product_list', 'user_productsdetails_by_id', 'user_products_maincategory', 'user_budget_bazaar_list', 'user_budget_bazaar_products'].includes(base)) {
       try {
         result = (await axios.get(`/api/catalog-read?resource=${encodeURIComponent(edgeUrl)}`, { timeout: 22000, withCredentials: false })).data;
       } catch (_) { /* Direct origin remains available if the edge route is unavailable. */ }

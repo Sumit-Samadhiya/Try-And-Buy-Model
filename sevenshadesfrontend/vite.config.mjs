@@ -29,6 +29,18 @@ export default defineConfig(({ mode }) => {
               if (id.includes('three')) {
                 return 'vendor-three';
               }
+              if (id.includes('react-router')) {
+                return 'vendor-router';
+              }
+              if (id.includes('@tanstack/react-query')) {
+                return 'vendor-query';
+              }
+              if (id.includes('react-slick') || id.includes('slick-carousel')) {
+                return 'vendor-slick';
+              }
+              if (id.includes('sweetalert2')) {
+                return 'vendor-swal';
+              }
             }
           },
         },

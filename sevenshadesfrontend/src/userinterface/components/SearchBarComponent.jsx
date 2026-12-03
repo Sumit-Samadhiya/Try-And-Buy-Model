@@ -3,9 +3,9 @@ import { trackSearch } from '../../services/analytics';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import CircularProgress from '@mui/material/CircularProgress';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getData, postData, prefetchCategory } from '../../services/FetchDjangoApiServices';
+import { catalogData, getData, postData, prefetchCategory } from '../../services/FetchDjangoApiServices';
 import { prefetchProduct } from '../../services/productPrefetch';
 import { useDebounce } from '../../services/useDebounce';
 
@@ -18,52 +18,46 @@ export default function SearchBarComponent(props) {
     const [showDropdown, setShowDropdown] = useState(false);
     const [isFocused, setIsFocused] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
+    const catalogLoadedRef = useRef(false);
     const navigate = useNavigate();
 
-    useEffect(() => {
-        let isMounted = true;
-        const fetchSearchableItems = async () => {
-            try {
-                const [subCategoryRes, mainCategoryRes, productRes, brandRes] = await Promise.all([
-                    getData('user_subcategory_list'),
-                    getData('user_maincategory_list'),
-                    getData('user_product_list'),
-                    getData('user_brand_list'),
-                ]);
+    const ensureSearchCatalogLoaded = async () => {
+        if (catalogLoadedRef.current) return;
+        catalogLoadedRef.current = true;
+        try {
+            const [bootRes, productRes, brandRes] = await Promise.all([
+                typeof catalogData === 'function' ? catalogData('user_home_bootstrap') : Promise.resolve(null),
+                getData('user_product_list?page=1&page_size=24'),
+                getData('user_brand_list'),
+            ]);
 
-                let combinedList = [];
-
-                if (subCategoryRes && subCategoryRes.status && Array.isArray(subCategoryRes.data)) {
-                    combinedList = combinedList.concat(subCategoryRes.data.map(item => ({ ...item, type: 'subcategory' })));
+            let combinedList = [];
+            if (bootRes?.status) {
+                if (Array.isArray(bootRes.subcategories)) {
+                    combinedList = combinedList.concat(bootRes.subcategories.map(item => ({ ...item, type: 'subcategory' })));
                 }
-                if (mainCategoryRes && mainCategoryRes.status && Array.isArray(mainCategoryRes.data)) {
-                    combinedList = combinedList.concat(mainCategoryRes.data.map(item => ({ ...item, type: 'maincategory' })));
+                if (Array.isArray(bootRes.maincategories)) {
+                    combinedList = combinedList.concat(bootRes.maincategories.map(item => ({ ...item, type: 'maincategory' })));
                 }
-                if (productRes && productRes.status && Array.isArray(productRes.data)) {
-                    combinedList = combinedList.concat(productRes.data.map(item => ({ ...item, type: 'product' })));
-                }
-                if (brandRes && brandRes.status && Array.isArray(brandRes.data)) {
-                    combinedList = combinedList.concat(brandRes.data.map(item => ({ ...item, type: 'brand' })));
-                }
-
-                if (isMounted) {
-                    setAllProducts(combinedList);
-                }
-            } catch {
-                // Ignore prefetch error
             }
-        };
-        fetchSearchableItems();
-        return () => {
-            isMounted = false;
-        };
-    }, []);
+            if (productRes && productRes.status && Array.isArray(productRes.data)) {
+                combinedList = combinedList.concat(productRes.data.map(item => ({ ...item, type: 'product' })));
+            }
+            if (brandRes && brandRes.status && Array.isArray(brandRes.data)) {
+                combinedList = combinedList.concat(brandRes.data.map(item => ({ ...item, type: 'brand' })));
+            }
+            setAllProducts(combinedList);
+        } catch {
+            catalogLoadedRef.current = false;
+        }
+    };
 
     // Debounced search filtering (instant local match + backend hidden-keyword search)
     useEffect(() => {
         let active = true;
         const query = debouncedQuery.trim().toLowerCase();
         if (query.length > 0) {
+            ensureSearchCatalogLoaded();
             setIsLoading(true);
             const matches = allProducts.filter((item) => {
                 const name = (item.productname || item.subcategoryname || item.maincategoryname || item.brandname || '').toLowerCase();
@@ -87,7 +81,7 @@ export default function SearchBarComponent(props) {
                     });
                     if (extra.length) setFilteredList([...matches, ...extra]);
                 })
-                .catch(() => {});
+                .catch(() => { });
         } else {
             setFilteredList([]);
             setShowDropdown(false);
@@ -162,6 +156,7 @@ export default function SearchBarComponent(props) {
                 onChange={(e) => setProductName(e.target.value)}
                 onFocus={() => {
                     setIsFocused(true);
+                    ensureSearchCatalogLoaded();
                     if (filteredList.length > 0) setShowDropdown(true);
                 }}
                 onBlur={() => setTimeout(() => {
@@ -251,8 +246,8 @@ export default function SearchBarComponent(props) {
                                     {item.type === 'product'
                                         ? (item.brandid?.brandname ? `Product • ${item.brandid.brandname}` : 'Product Match')
                                         : item.type === 'brand'
-                                        ? 'Brand Match'
-                                        : 'Category Match'}
+                                            ? 'Brand Match'
+                                            : 'Category Match'}
                                 </div>
                             </div>
                             {item.min_offerprice || item.min_price ? (

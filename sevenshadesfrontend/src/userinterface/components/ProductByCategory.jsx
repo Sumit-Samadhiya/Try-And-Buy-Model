@@ -1,11 +1,13 @@
 import { prefetchProduct, useProductPrefetch } from '../../services/productPrefetch';
 import { responsiveImage } from '../../services/imageUrl';
+import useWishlist from '../../services/useWishlist';
 import './ProductByCategory.css';
 import { Link, useNavigate } from 'react-router-dom';
 
 export default function ProductByCategory(props) {
     const navigate = useNavigate();
     const prefetchRoot = useProductPrefetch(props.data || []);
+    const { isWishlisted, toggleWishlist } = useWishlist();
 
     const handleNextPage = (item) => {
         const queryParams = new URLSearchParams();
@@ -75,11 +77,25 @@ export default function ProductByCategory(props) {
                             </span>
                         )}
 
+                        <button
+                            type="button"
+                            className={`pbc-wishlist-btn${isWishlisted(item) ? ' is-active' : ''}`}
+                            aria-label={isWishlisted(item) ? 'Remove from wishlist' : 'Save to wishlist'}
+                            aria-pressed={isWishlisted(item)}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                toggleWishlist(item);
+                            }}
+                        >
+                            {isWishlisted(item) ? '♥' : '♡'}
+                        </button>
+
                         <img width={480} height={600}
                             {...responsiveImage(item.icon)} decoding="async"
                             alt={item.productname || 'Doordrape Product'}
                             className="pbc-product-image"
-                            loading="lazy"
+                            loading={index < 4 ? 'eager' : 'lazy'}
+                            fetchPriority={index < 2 ? 'high' : 'auto'}
                         />
                     </div>
 

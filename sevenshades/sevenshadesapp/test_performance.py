@@ -7,9 +7,9 @@ from django.test import SimpleTestCase, TestCase, RequestFactory, override_setti
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIRequestFactory
-from .models import MainCategory, MySubCategory, Brands, Product
+from .models import MainCategory, MySubCategory, Brands, Product, ProductDetails, BudgetDeal
 from .upload_security import optimize_uploaded_image, generate_thumbnail, secure_media_serve
-from .userinterface import User_Products_Maincategory, Brands_List
+from .userinterface import User_Products_Maincategory, Brands_List, User_Budget_Bazaar_List, User_Home_Bootstrap
 
 
 class ImagePerformanceTests(SimpleTestCase):
@@ -78,3 +78,27 @@ class CatalogLimitTests(TestCase):
         self.assertTrue(any('LIMIT 6' in query['sql'] for query in queries))
         response = User_Products_Maincategory(factory.post('/', {'maincategoryid': category.pk}, format='json'))
         self.assertEqual(len(json.loads(response.content)['data']), 8)
+
+    def test_budget_bazaar_list_uses_constant_queries_and_bootstrap_sets_cache_headers(self):
+        from django.core.cache import cache
+        cache.clear()
+        category = MainCategory.objects.create(maincategoryname='Men')
+        sub = MySubCategory.objects.create(maincategoryid=category, subcategoryname='Shirts')
+        brand = Brands.objects.create(brandname='Test')
+        for idx in range(8):
+            prod = Product.objects.create(maincategoryid=category, subcategoryid=sub, brandid=brand, productname=f'Item {idx}')
+            ProductDetails.objects.create(productid=prod, maincategoryid=category, subcategoryid=sub, brandid=brand, qty=2, price=600, offerprice=399, color='Blue', size='M')
+        for d_idx in range(6):
+            BudgetDeal.objects.create(title=f'Under 499 {d_idx}', price_tag='Under 499', max_price=499, maincategoryid=category, subcategoryid=sub, order_index=d_idx, is_active=True)
+
+        factory = APIRequestFactory()
+        with CaptureQueriesContext(connection) as queries:
+            res = User_Budget_Bazaar_List(factory.get('/api/user_budget_bazaar_list'))
+        self.assertEqual(len(json.loads(res.content)['data']), 6)
+        self.assertTrue(all(d['product_count'] == 8 for d in json.loads(res.content)['data']))
+        self.assertLessEqual(len(queries), 4)
+        self.assertIn('stale-while-revalidate', res['Cache-Control'])
+
+        boot = User_Home_Bootstrap(factory.get('/api/user_home_bootstrap'))
+        self.assertEqual(boot.status_code, 200)
+        self.assertIn('stale-while-revalidate', boot['Cache-Control'])

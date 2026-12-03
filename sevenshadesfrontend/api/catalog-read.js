@@ -14,16 +14,18 @@ module.exports = async function handler(req, res) {
     'user_productsdetails_by_id',
     'user_products_maincategory',
     'user_budget_bazaar_list',
+    'user_budget_bazaar_products',
   ]);
   const params = new URLSearchParams(search);
-  if (!allowed.has(name) || [...params].some(([k, v]) => !['page', 'page_size', 'maincategoryid', 'subcategoryid', 'brandid', 'productid', 'limit', 'curated_only'].includes(k) || !/^[1-9][0-9]{0,5}$/.test(v)) ||
+  if (!allowed.has(name) || [...params].some(([k, v]) => !['page', 'page_size', 'maincategoryid', 'subcategoryid', 'brandid', 'productid', 'limit', 'curated_only', 'deal_id', 'id', 'max_price'].includes(k) || !/^[1-9][0-9]{0,5}$/.test(v)) ||
       (params.has('page_size') && Number(params.get('page_size')) > 48)) {
     return res.status(400).json({ status: false });
   }
   if (name === 'user_product_list' && (!params.has('page') || !params.has('page_size'))) return res.status(400).json({ status: false });
   if (name === 'user_productsdetails_by_id' && (!params.has('productid') || [...params.keys()].length !== 1)) return res.status(400).json({ status: false });
   if (name === 'user_products_maincategory' && !params.has('maincategoryid')) return res.status(400).json({ status: false });
-  if (!['user_product_list', 'user_productsdetails_by_id', 'user_products_maincategory'].includes(name) && search) return res.status(400).json({ status: false });
+  if (name === 'user_budget_bazaar_products' && !params.has('deal_id') && !params.has('id') && !params.has('subcategoryid') && !params.has('maincategoryid')) return res.status(400).json({ status: false });
+  if (!['user_product_list', 'user_productsdetails_by_id', 'user_products_maincategory', 'user_budget_bazaar_products'].includes(name) && search) return res.status(400).json({ status: false });
   try {
     const origin = new URL(process.env.CATALOG_ORIGIN || process.env.REACT_APP_API_URL || 'https://doordrape-backend.onrender.com');
     if (origin.protocol !== 'https:') throw new Error('HTTPS origin required');
