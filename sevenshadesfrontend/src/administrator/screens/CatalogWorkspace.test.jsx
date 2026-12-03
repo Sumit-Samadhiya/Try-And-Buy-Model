@@ -228,7 +228,7 @@ Breathable cotton-feel festive shirt with clean tailored drape.
 
 === CATEGORY & TAGS ===
 Category: Clothing - Shirts
-Tags: shirt, festive`,
+Tags: festive kurta, embroidered cotton, diwali wear, breathable`,
     },
   });
   fireEvent.click(screen.getByRole('button', { name: /Apply & Auto-Fill/i }));
@@ -236,6 +236,7 @@ Tags: shirt, festive`,
   expect(screen.getByLabelText('Product name')).toHaveValue('Embroidered Wine Cotton Shirt');
   expect(screen.getByLabelText('Colour')).toHaveValue('Wine Velvet');
   expect(screen.getByLabelText('Description')).toHaveValue('Breathable cotton-feel festive shirt with clean tailored drape.');
+  expect(screen.getByLabelText(/Search Keywords/i)).toHaveValue('festive kurta, embroidered cotton, diwali wear, breathable');
   expect(screen.getByRole('combobox', { name: 'Category' })).toHaveTextContent('Clothing');
   expect(screen.getByRole('combobox', { name: 'Subcategory' })).toHaveTextContent('Shirts');
   expect(screen.getByLabelText('Stock for S')).toBeInTheDocument();
@@ -246,6 +247,7 @@ Tags: shirt, festive`,
     title: 'Flow Bundle Linen Shirt',
     colors: 'Primary: Ivory Cream',
     overview: 'Soft linen shirt bundle import',
+    keywords: 'linen shirt, summer wear, beach resort shirt',
     category: 'Clothing - Shirts',
     mrp: 1199,
     offerprice: 899,
@@ -262,6 +264,7 @@ Tags: shirt, festive`,
   fireEvent.change(bundleInput, { target: { files: [jsonFile] } });
 
   await waitFor(() => expect(screen.getByLabelText('Stock for M')).toHaveValue(7));
+  expect(screen.getByLabelText(/Search Keywords/i)).toHaveValue('linen shirt, summer wear, beach resort shirt');
   expect(screen.getByLabelText('Price for M')).toHaveValue(1199);
   expect(screen.getByLabelText('Offer price for M')).toHaveValue(899);
   expect(screen.getAllByAltText(/Product image /i)).toHaveLength(2);

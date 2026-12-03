@@ -613,14 +613,32 @@ def User_Search_Products(request):
             return JsonResponse({'status': True, 'data': [], 'query': '', 'count': 0})
 
         from django.db.models import Q
-        # 1. Search products (by product name, description, brand, category, subcategory)
-        products_qs = Product.objects.filter(
+        import re
+        # 1. Search products (by hidden keywords + name, description, brand, category, subcategory)
+        phrase_q = (
             Q(productname__icontains=q) |
             Q(description__icontains=q) |
+            Q(keywords__icontains=q) |
             Q(brandid__brandname__icontains=q) |
             Q(subcategoryid__subcategoryname__icontains=q) |
             Q(maincategoryid__maincategoryname__icontains=q)
-        ).distinct()[:25]
+        )
+        tokens = [t for t in re.split(r'\s+', q) if len(t) >= 2]
+        if len(tokens) > 1:
+            token_q = Q()
+            for tok in tokens[:6]:
+                token_q &= (
+                    Q(productname__icontains=tok) |
+                    Q(description__icontains=tok) |
+                    Q(keywords__icontains=tok) |
+                    Q(brandid__brandname__icontains=tok) |
+                    Q(subcategoryid__subcategoryname__icontains=tok) |
+                    Q(maincategoryid__maincategoryname__icontains=tok)
+                )
+            combined_q = phrase_q | token_q
+        else:
+            combined_q = phrase_q
+        products_qs = Product.objects.filter(combined_q).distinct()[:25]
         product_listings = serialize_flipkart_color_listings(products_qs)
         for p in product_listings:
             p['type'] = 'product'

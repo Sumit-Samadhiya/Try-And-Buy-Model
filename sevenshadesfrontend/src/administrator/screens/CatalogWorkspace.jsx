@@ -16,7 +16,7 @@ import {
 } from './flowImportHelper';
 
 const idOf = value => String(value?.id ?? value ?? '');
-const blank = { maincategoryid: '', subcategoryid: '', brandid: '', productid: '', productname: '', productsubname: '', description: '', qty: '0', price: '', offerprice: '0', color: '', size: '', offertype: 'None', sku: '' };
+const blank = { maincategoryid: '', subcategoryid: '', brandid: '', productid: '', productname: '', productsubname: '', description: '', keywords: '', qty: '0', price: '', offerprice: '0', color: '', size: '', offertype: 'None', sku: '' };
 const endpoints = variant => variant ? { list: 'productdetails_list', create: 'productdetails_submit', batch: 'productdetails_batch_submit', edit: 'editproductdetails_data', image: 'editproductdetails_icon', remove: 'deleteproductdetails', route: 'productdetails', listRoute: 'displayproductdetails' } : { list: 'product_list', create: 'product_submit', edit: 'editproduct_data', image: 'editproduct_icon', remove: 'deleteproductdata', route: 'product', listRoute: 'displayallproduct' };
 
 // Quick-select sizes for the variant matrix; admins may also add a custom size.
@@ -311,8 +311,29 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
   );
 
   const field = (key, label, max = 70, numeric = false) => (
-    <Grid item xs={12} sm={key === 'description' ? 12 : 6}>
-      <TextField fullWidth label={label} value={values[key]} disabled={busy} error={!!errors[key]} helperText={errors[key] || (key === 'offerprice' ? '0 means no offer' : key === 'qty' ? 'Available stock, excluding items already reserved for orders' : '')} type={numeric ? 'number' : 'text'} inputProps={numeric ? { min: key === 'price' ? 1 : 0, step: 1 } : { maxLength: max }} multiline={key === 'description'} onChange={event => update(key, event.target.value)} />
+    <Grid item xs={12} sm={key === 'description' || key === 'keywords' ? 12 : 6}>
+      <TextField
+        fullWidth
+        label={label}
+        value={values[key] ?? ''}
+        disabled={busy}
+        error={!!errors[key]}
+        helperText={errors[key] || (
+          key === 'offerprice'
+            ? '0 means no offer'
+            : key === 'qty'
+              ? 'Available stock, excluding items already reserved for orders'
+              : key === 'keywords'
+                ? 'Hidden from customers — helps storefront search find this product (comma-separated).'
+                : ''
+        )}
+        type={numeric ? 'number' : 'text'}
+        inputProps={numeric ? { min: key === 'price' ? 1 : 0, step: 1 } : { maxLength: max }}
+        multiline={key === 'description' || key === 'keywords'}
+        rows={key === 'keywords' ? 2 : undefined}
+        placeholder={key === 'keywords' ? 'e.g. ethnic wear, festive kurta, breathable cotton, partywear' : undefined}
+        onChange={event => update(key, event.target.value)}
+      />
     </Grid>
   );
 
@@ -344,6 +365,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
 
     const prodForm = new FormData();
     Object.entries(prodPayload).forEach(([k, v]) => prodForm.append(k, v));
+    prodForm.append('keywords', String(values.keywords || '').trim());
     if (files.length) prodForm.append('icon', files[0]);
     const prodValidation = createdProductId ? {} : validateFields('product_submit', prodForm);
 
@@ -485,8 +507,8 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
     if (busy) return;
     if (!variant && !row && createWithVariants) return submitUnified();
     if (useMatrix) return submitMatrix();
-    const keys = ['maincategoryid', 'subcategoryid', 'brandid', 'description', ...(variant ? ['productid', 'productsubname', 'qty', 'price', 'offerprice', 'size', 'color', 'offertype', 'sku'] : ['productname'])];
-    const payload = Object.fromEntries(keys.map(key => [key, typeof values[key] === 'string' ? values[key].trim() : values[key]]));
+    const keys = ['maincategoryid', 'subcategoryid', 'brandid', 'description', ...(variant ? ['productid', 'productsubname', 'qty', 'price', 'offerprice', 'size', 'color', 'offertype', 'sku'] : ['productname', 'keywords'])];
+    const payload = Object.fromEntries(keys.map(key => [key, typeof values[key] === 'string' ? values[key].trim() : (values[key] ?? '')]));
     if (row) { payload.id = row.id; if (variant) payload.expected_qty = row.qty; }
     let body = payload;
     if (!row) {
@@ -553,6 +575,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
         productname: !variant ? nextName : prev.productname,
         productsubname: variant ? suggestVariantName(parentProduct?.productname || nextName, nextColor) : prev.productsubname,
         description: parsed.description || prev.description,
+        keywords: !variant ? (parsed.keywords || prev.keywords) : prev.keywords,
         color: nextColor,
         offertype: parsed.offertype || prev.offertype || 'None',
       };
@@ -575,6 +598,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
     const parts = [
       parsed.productname && 'Title',
       parsed.color && `Color (${parsed.color})`,
+      parsed.keywords && 'Keywords',
       parsed.subcategoryid && 'Category matched',
       parsed.files?.length && `${parsed.files.length} images attached`,
       chosenSizes.length && `${chosenSizes.length} sizes pre-selected`,
@@ -726,6 +750,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
           {!(variant && !row && parentProduct) && field(variant ? 'productsubname' : 'productname', variant ? 'Variant name' : 'Product name')}
           {variant && !row && parentProduct && field('productsubname', 'Variant name')}
           {field('description', 'Description', 150)}
+          {!variant && field('keywords', 'Search Keywords (hidden from storefront)', 1000)}
           {variant && !useMatrix && (
             <>
               {field('qty', 'Quantity', 70, true)}
@@ -890,6 +915,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
       row.maincategoryid?.maincategoryname,
       row.subcategoryid?.subcategoryname,
       row.brandid?.brandname,
+      row.keywords,
       row.size,
       row.color
     ].join(' ').toLowerCase();

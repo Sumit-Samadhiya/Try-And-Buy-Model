@@ -5,7 +5,7 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import CircularProgress from '@mui/material/CircularProgress';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getData, prefetchCategory } from '../../services/FetchDjangoApiServices';
+import { getData, postData, prefetchCategory } from '../../services/FetchDjangoApiServices';
 import { prefetchProduct } from '../../services/productPrefetch';
 import { useDebounce } from '../../services/useDebounce';
 
@@ -59,8 +59,9 @@ export default function SearchBarComponent(props) {
         };
     }, []);
 
-    // Debounced search filtering
+    // Debounced search filtering (instant local match + backend hidden-keyword search)
     useEffect(() => {
+        let active = true;
         const query = debouncedQuery.trim().toLowerCase();
         if (query.length > 0) {
             setIsLoading(true);
@@ -73,11 +74,26 @@ export default function SearchBarComponent(props) {
             setFilteredList(matches);
             setShowDropdown(true);
             setIsLoading(false);
+
+            Promise.resolve(postData('user_search_products', { q: debouncedQuery.trim() }))
+                .then((res) => {
+                    if (!active || !res?.status || !Array.isArray(res.data)) return;
+                    const seen = new Set(matches.map((m) => `${m.type}:${m.id}:${m.color || ''}`));
+                    const extra = res.data.filter((item) => {
+                        const key = `${item.type || 'product'}:${item.id}:${item.color || ''}`;
+                        if (seen.has(key)) return false;
+                        seen.add(key);
+                        return true;
+                    });
+                    if (extra.length) setFilteredList([...matches, ...extra]);
+                })
+                .catch(() => {});
         } else {
             setFilteredList([]);
             setShowDropdown(false);
             setIsLoading(false);
         }
+        return () => { active = false; };
     }, [debouncedQuery, allProducts]);
 
     const handleSelectProduct = (item) => {

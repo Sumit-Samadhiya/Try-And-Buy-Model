@@ -385,3 +385,36 @@ class CatalogTests(TestCase):
         self.assertEqual(upd.status_code, 200, upd.content)
         women_subs_after = [s['subcategoryname'] for s in self.post('user_mysubcategory_list_by_maincategoryid', {'maincategoryid': women.pk}).json()['data']]
         self.assertNotIn('Oversized Hoodies', women_subs_after)
+
+    def test_product_keywords_hidden_from_customer_and_power_search(self):
+        data = {key: self.data[key] for key in ('maincategoryid', 'subcategoryid', 'brandid', 'description')}
+        create_res = self.post('product_submit', dict(
+            data,
+            productname='Minimal Polo',
+            keywords='office wear, weekend golf, breathable pique',
+            icon=self.image(),
+        ), 'multipart')
+        self.assertEqual(create_res.status_code, 200, create_res.content)
+        created_id = create_res.json()['id']
+
+        # Public product listing & PDP endpoints never expose hidden keywords.
+        public_list = self.client.get('/api/user_product_list').json()['data']
+        matched_public = next(item for item in public_list if item['id'] == created_id)
+        self.assertNotIn('keywords', matched_public)
+
+        ProductDetails.objects.create(
+            productid_id=created_id, maincategoryid=self.category, subcategoryid=self.sub, brandid=self.brand,
+            productsubname='Minimal Polo - Ivory', description='Cotton', qty=3, price=999, offerprice=799,
+            color='Ivory', size='M', offertype='None',
+        )
+        pdp_rows = self.post('user_productsdetails_by_id', {'productid': created_id}).json()['data']
+        self.assertEqual(len(pdp_rows), 1)
+        self.assertNotIn('keywords', pdp_rows[0]['productid'])
+
+        # Searching by hidden keyword or multi-word phrase finds the product without exposing keywords.
+        for query in ('weekend golf', 'pique', 'office breathable'):
+            search_res = self.post('user_search_products', {'q': query}).json()
+            self.assertTrue(search_res['status'])
+            product_hits = [item for item in search_res['data'] if item.get('type') == 'product' and item.get('id') == created_id]
+            self.assertEqual(len(product_hits), 1, f'Expected keyword hit for {query!r}')
+            self.assertNotIn('keywords', product_hits[0])

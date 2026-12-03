@@ -44,6 +44,7 @@ class Product(models.Model):
     brandid=models.ForeignKey(Brands,on_delete=models.PROTECT,default=1)
     productname=models.CharField(max_length=70,blank=False,default='')
     description=models.CharField(max_length=150,blank=False,default='')
+    keywords=models.TextField(blank=True,default='')
     icon=models.ImageField(upload_to='static/')
 
 

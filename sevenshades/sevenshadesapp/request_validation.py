@@ -289,11 +289,11 @@ ENDPOINT_SCHEMAS = {
     },
     'product_submit': {
         'required': ['maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description'],
-        'allowed': {'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description'}
+        'allowed': {'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description', 'keywords'}
     },
     'editproduct_data': {
         'required': ['id', 'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description'],
-        'allowed': {'id', 'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description'}
+        'allowed': {'id', 'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description', 'keywords'}
     },
     'editproduct_icon': {
         'required': ['id'],
@@ -400,7 +400,7 @@ ENDPOINT_SCHEMAS = {
 TEXT_LIMITS = {
     'fname': 70, 'lname': 70, 'name': 120, 'adminname': 70,
     'maincategoryname': 70, 'subcategoryname': 70, 'brandname': 70,
-    'productname': 70, 'productsubname': 70, 'description': 255,
+    'productname': 70, 'productsubname': 70, 'description': 255, 'keywords': 1000,
     'color': 70, 'size': 70, 'offertype': 70, 'sku': 60, 'bannerdescription': 70,
     'address': 70, 'city': 70, 'country': 70, 'state': 70, 'landmark': 70,
     'zone': 70, 'zone_name': 70, 'bike_number': 40, 'order_id': 40,
@@ -590,7 +590,7 @@ def validate_request(endpoint, data, files):
                 errors[key] = [f'Exceeds maximum length of {max_len} characters.']
             elif '\x00' in value or RE_CONTROL_CHARS.search(value):
                 errors[key] = ['Null bytes and invalid control characters are not permitted.']
-            elif not value.strip() and key not in ('review_text', 'bannerdescription', 'notes', 'resolution', 'landmark', 'reason', 'sku', 'description', 'search', 'q', 'query'):
+            elif not value.strip() and key not in ('review_text', 'bannerdescription', 'notes', 'resolution', 'landmark', 'reason', 'sku', 'description', 'keywords', 'search', 'q', 'query'):
                 errors[key] = [f'Enter valid text up to {max_len} characters.']
 
         # Mobile and Phone numbers

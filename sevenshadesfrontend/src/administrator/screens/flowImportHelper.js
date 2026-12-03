@@ -130,10 +130,13 @@ function parseSectionedFlowText(rawText) {
   const colors = sections['COLOR SHADES'] || sections['COLORS'] || '';
   const descRaw = sections['PRODUCT DESCRIPTION'] || sections['DESCRIPTION'] || '';
   const catRaw = sections['CATEGORY & TAGS'] || sections['CATEGORY'] || '';
-  const categoryLine = catRaw
-    .split('\n')
+  const catLines = catRaw.split('\n').map(l => l.trim()).filter(Boolean);
+  const categoryLine = catLines
     .map(l => l.replace(/^category\s*:\s*/i, '').trim())
-    .find(l => l && !/^tags\s*:/i.test(l)) || '';
+    .find(l => l && !/^(tags|keywords)\s*:/i.test(l)) || '';
+  const tagsLine = catLines.find(l => /^(tags|keywords)\s*:/i.test(l)) || '';
+  const tagsFromSection = sections['SEARCH KEYWORDS'] || sections['KEYWORDS'] || '';
+  const keywords = (tagsLine.replace(/^(tags|keywords)\s*:\s*/i, '').trim() || tagsFromSection).slice(0, 1000);
 
   const bulletsFree = descRaw
     .split('\n')
@@ -146,6 +149,7 @@ function parseSectionedFlowText(rawText) {
     colors,
     overview: bulletsFree,
     category: categoryLine,
+    keywords,
   };
 }
 
@@ -220,10 +224,14 @@ export function parseFlowInput(rawTextOrObj, catalog = {}) {
       )
     : [];
 
+  const rawKeywords = payload.keywords ?? payload.search_keywords ?? payload.searchKeywords ?? payload.tags ?? '';
+  const keywords = (Array.isArray(rawKeywords) ? rawKeywords.map(k => String(k || '').trim()).filter(Boolean).join(', ') : String(rawKeywords || '').trim()).slice(0, 1000);
+
   return {
     productname,
     color,
     description,
+    keywords,
     maincategoryid,
     subcategoryid,
     brandid,

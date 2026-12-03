@@ -12,7 +12,7 @@ import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import TrendingUpRoundedIcon from '@mui/icons-material/TrendingUpRounded';
 import imageUrl from '../../services/imageUrl';
 import { trackSearch } from '../../services/analytics';
-import { getData, prefetchCategory } from '../../services/FetchDjangoApiServices';
+import { getData, postData, prefetchCategory } from '../../services/FetchDjangoApiServices';
 import { prefetchProduct } from '../../services/productPrefetch';
 import { useDebounce } from '../../services/useDebounce';
 
@@ -115,13 +115,14 @@ export default function MobileSearchOverlay({ open, onClose }) {
         };
     }, [open, allCatalogItems.length]);
 
-    // Debounced filtering
+    // Debounced filtering (instant local match + backend hidden-keyword search)
     useEffect(() => {
+        let active = true;
         const trimmed = debouncedQuery.trim().toLowerCase();
         if (!trimmed) {
             setFilteredList([]);
             setIsLoading(false);
-            return;
+            return () => { active = false; };
         }
 
         setIsLoading(true);
@@ -136,6 +137,22 @@ export default function MobileSearchOverlay({ open, onClose }) {
 
         setFilteredList(matches);
         setIsLoading(false);
+
+        Promise.resolve(postData('user_search_products', { q: debouncedQuery.trim() }))
+            .then((res) => {
+                if (!active || !res?.status || !Array.isArray(res.data)) return;
+                const seen = new Set(matches.map((m) => `${m.type}:${m.id}:${m.color || ''}`));
+                const extra = res.data.filter((item) => {
+                    const key = `${item.type || 'product'}:${item.id}:${item.color || ''}`;
+                    if (seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                });
+                if (extra.length) setFilteredList([...matches, ...extra]);
+            })
+            .catch(() => {});
+
+        return () => { active = false; };
     }, [debouncedQuery, allCatalogItems]);
 
     const saveRecentSearch = (term) => {

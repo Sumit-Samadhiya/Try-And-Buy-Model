@@ -14,7 +14,7 @@ const required = {
   editproductdetails_data: ['id','maincategoryid','subcategoryid','brandid','productid','productsubname','description','qty','price','offerprice','color','size','offertype'],
   productdetails_batch_submit: ['maincategoryid','subcategoryid','brandid','productid','productsubname','description','color','offertype','variants'],
 };
-const limits = { fname:70, lname:70, name:120, maincategoryname:70, subcategoryname:70, brandname:70, productname:70, productsubname:70, description:150, color:70, size:70, offertype:70, sku:60, bannerdescription:70, address:70, city:70, country:70, zone:70, bike_number:40, review_text:2000, pincode:10 };
+const limits = { fname:70, lname:70, name:120, maincategoryname:70, subcategoryname:70, brandname:70, productname:70, productsubname:70, description:150, keywords:1000, color:70, size:70, offertype:70, sku:60, bannerdescription:70, address:70, city:70, country:70, zone:70, bike_number:40, review_text:2000, pincode:10 };
 
 // One size row of a productdetails_batch_submit variants array.
 export function validateVariantRow(row) {
@@ -57,7 +57,7 @@ export function validateFields(endpoint, body) {
   for (const key of required[endpoint] || []) if (data[key] === undefined || data[key] === null || String(data[key]).trim() === '') errors[key] = 'This field is required.';
   for (const [key, value] of Object.entries(data)) {
     const optionalIntake = ['intake_submit', 'intake_analyze'].includes(endpoint) && ['description', 'color'].includes(key);
-    if (limits[key] && !(key === 'address' && endpoint === 'try_order_create') && !optionalIntake && (typeof value !== 'string' || value.length > limits[key] || (!value.trim() && !['review_text','bannerdescription','sku'].includes(key)))) errors[key] = 'Enter valid text up to ' + limits[key] + ' characters.';
+    if (limits[key] && !(key === 'address' && endpoint === 'try_order_create') && !optionalIntake && (typeof value !== 'string' || value.length > limits[key] || (!value.trim() && !['review_text','bannerdescription','sku','keywords'].includes(key)))) errors[key] = 'Enter valid text up to ' + limits[key] + ' characters.';
     if (['mobileno','mobile','phone','user_mobile'].includes(key) && !/^[6-9][0-9]{9}$/.test(String(value))) errors[key] = 'Enter a 10-digit mobile number starting with 6–9.';
     if (key === 'emailid' && value && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) || value.length > 70)) errors[key] = 'Enter a valid email address.';
     if (['postcode', 'pincode'].includes(key) && !/^[1-9][0-9]{5}$/.test(value)) errors[key] = 'Enter a valid 6-digit PIN code.';

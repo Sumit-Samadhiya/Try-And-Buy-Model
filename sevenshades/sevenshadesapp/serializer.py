@@ -111,11 +111,17 @@ class  ProductSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class  PublicProductSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=Product
+        exclude = ('keywords',)
+
+
 class  ProductDetailsGetSerializer(serializers.ModelSerializer):
     maincategoryid= MainCategorySerializer(many=False)
     subcategoryid=MySubCategorySerializer(many=False)
     brandid= BrandsSerializer(many=False)
-    productid=ProductSerializer(many=False)
+    productid=PublicProductSerializer(many=False)
     class Meta:
         model=ProductDetails
         fields = '__all__'

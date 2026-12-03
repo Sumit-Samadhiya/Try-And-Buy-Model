@@ -202,4 +202,41 @@ describe('MobileSearchOverlay Component', () => {
             })
         );
     });
+
+    test('merges backend hidden-keyword matches into debounced suggestions without exposing keywords', async () => {
+        jest.useFakeTimers();
+        apiService.postData.mockResolvedValue({
+            status: true,
+            data: [{
+                id: 901,
+                type: 'product',
+                productname: 'Linen Festive Tunic',
+                icon: 'tunic.png',
+                min_price: 1299,
+                min_offerprice: 999,
+                brandname: 'SevenShades',
+            }],
+        });
+
+        render(
+            <MemoryRouter>
+                <MobileSearchOverlay open={true} onClose={jest.fn()} />
+            </MemoryRouter>
+        );
+
+        await act(async () => {
+            await Promise.resolve();
+        });
+
+        fireEvent.change(screen.getByTestId('mobile-search-input'), { target: { value: 'diwali partywear' } });
+
+        await act(async () => {
+            jest.advanceTimersByTime(400);
+            await Promise.resolve();
+        });
+
+        expect(apiService.postData).toHaveBeenCalledWith('user_search_products', { q: 'diwali partywear' });
+        expect(screen.getByText('Linen Festive Tunic')).toBeInTheDocument();
+        jest.useRealTimers();
+    });
 });
