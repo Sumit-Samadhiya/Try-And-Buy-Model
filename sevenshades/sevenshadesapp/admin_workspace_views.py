@@ -6,7 +6,7 @@ from django.db.models import Q, F, Sum, Case, When, Value, CharField
 from django.db.models.functions import Coalesce
 from django.core.cache import cache
 from django.core.files.storage import default_storage
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from .models import TryOrder, FinalOrder, SignUp, DeliveryRider, Product, ProductDetails, SupportTicket, DeliveryZone, ExcludedArea, BudgetDeal, MainCategory, MySubCategory, CategoryShowcaseItem, ExploreCategoryItem
@@ -1032,3 +1032,40 @@ def Admin_Explore_Upload_Image(request):
     except Exception as e:
         logger.exception('Admin_Explore_Upload_Image error: %s', e)
         return failure('Failed to upload cover image.', 500)
+
+
+@api_view(['GET'])
+def Admin_Catalog_Export(request):
+    """Export all products and variants (with embedded thumbnails in .xlsx or clickable URLs in .csv)."""
+    try:
+        from .catalog_export import export_catalog_csv, export_catalog_xlsx
+        fmt = str(request.query_params.get('export_type') or request.query_params.get('file_type') or 'xlsx').strip().lower()
+        if fmt not in ('xlsx', 'csv'):
+            return failure('Export type must be xlsx or csv.', 400)
+
+        origin_header = request.headers.get('Origin') or request.query_params.get('origin') or ''
+        if origin_header.startswith(('http://', 'https://')):
+            media_origin = origin_header.rstrip('/')
+        else:
+            media_origin = request.build_absolute_uri('/').rstrip('/')
+
+        stamp = timezone.now().strftime('%Y%m%d_%H%M')
+        if fmt == 'csv':
+            payload = export_catalog_csv(media_origin)
+            response = HttpResponse(payload, content_type='text/csv; charset=utf-8')
+            filename = f'doordrape-catalog-{stamp}.csv'
+        else:
+            payload = export_catalog_xlsx(media_origin)
+            response = HttpResponse(
+                payload,
+                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )
+            filename = f'doordrape-catalog-{stamp}.xlsx'
+
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['Access-Control-Expose-Headers'] = 'Content-Disposition'
+        response['Cache-Control'] = 'no-store'
+        return response
+    except Exception as e:
+        logger.exception('Admin_Catalog_Export error: %s', e)
+        return failure('Failed to export catalog.', 500)

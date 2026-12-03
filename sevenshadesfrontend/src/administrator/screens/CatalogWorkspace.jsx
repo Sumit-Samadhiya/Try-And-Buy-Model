@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, ButtonGroup, Chip, Dialog, DialogContent, DialogTitle, Divider, FormControlLabel, Grid, IconButton, LinearProgress, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 import Swal from 'sweetalert2';
-import { getData, postData } from '../../services/FetchDjangoApiServices';
+import { getData, postData, downloadAdminFile } from '../../services/FetchDjangoApiServices';
 import { validateFields } from '../../services/validation';
 import imageUrl from '../../services/imageUrl';
 import ShopkeeperIntakePanel from './ShopkeeperIntakePanel';
@@ -622,6 +622,22 @@ export default function CatalogWorkspace({variant = false, list = false}) {
   const [filters, setFilters] = useState({q: '', category: '', brand: '', stock: ''});
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
+  const [exportingFormat, setExportingFormat] = useState('');
+
+  const handleExportCatalog = async (format) => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    setError('');
+    const originParam = typeof window !== 'undefined' ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
+    const res = await downloadAdminFile(
+      `admin_catalog_export?export_type=${format}${originParam}`,
+      format === 'csv' ? 'doordrape-catalog.csv' : 'doordrape-catalog.xlsx',
+    );
+    setExportingFormat('');
+    if (!res?.status) {
+      setError(res?.message || 'Unable to export catalog right now.');
+    }
+  };
 
   const load = async () => {
     setBusy(true);
@@ -813,6 +829,27 @@ export default function CatalogWorkspace({variant = false, list = false}) {
                   📸 Quick Shopkeeper Intake
                 </Button>
               </ButtonGroup>
+              <Stack direction="row" gap={1} flexWrap="wrap">
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="success"
+                  disabled={Boolean(exportingFormat)}
+                  onClick={() => handleExportCatalog('xlsx')}
+                  sx={{ fontWeight: 700, textTransform: 'none' }}
+                >
+                  {exportingFormat === 'xlsx' ? 'Exporting Excel…' : '📊 Export Excel'}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={Boolean(exportingFormat)}
+                  onClick={() => handleExportCatalog('csv')}
+                  sx={{ fontWeight: 700, textTransform: 'none' }}
+                >
+                  {exportingFormat === 'csv' ? 'Exporting CSV…' : '📄 Export CSV'}
+                </Button>
+              </Stack>
             </Stack>
 
             {!(isIntakeTab || isShowcaseTab) && (

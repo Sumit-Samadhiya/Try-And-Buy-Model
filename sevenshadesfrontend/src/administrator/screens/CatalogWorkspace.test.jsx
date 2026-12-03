@@ -1,8 +1,8 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import CatalogWorkspace from './CatalogWorkspace';
-import { getData, postData } from '../../services/FetchDjangoApiServices';
-jest.mock('../../services/FetchDjangoApiServices',()=>({getData:jest.fn(),postData:jest.fn()}));
+import { getData, postData, downloadAdminFile } from '../../services/FetchDjangoApiServices';
+jest.mock('../../services/FetchDjangoApiServices',()=>({getData:jest.fn(),postData:jest.fn(),downloadAdminFile:jest.fn()}));
 const category={id:1,maincategoryname:'Clothing'},sub={id:2,maincategoryid:1,subcategoryname:'Shirts'},brand={id:3,brandname:'Test brand'};
 const product={id:4,maincategoryid:category,subcategoryid:sub,brandid:brand,productname:'Cotton shirt',description:'Cotton',icon:''};
 const variant={id:5,maincategoryid:category,subcategoryid:sub,brandid:brand,productid:product,productsubname:'Blue M',description:'Cotton',qty:4,price:500,offerprice:0,color:'Blue',size:'M',offertype:'None',icon:''};
@@ -178,6 +178,29 @@ test('+ Variant from product row pre-fills description and auto-suggests variant
 
   fireEvent.change(screen.getByLabelText('Colour'), { target: { value: 'Olive' } });
   expect(screen.getByLabelText('Variant name')).toHaveValue('Cotton shirt - Olive');
+});
+
+test('export buttons download catalog Excel (.xlsx) and CSV files', async () => {
+  downloadAdminFile.mockResolvedValue({ status: true, filename: 'doordrape-catalog.xlsx' });
+  show({ list: true });
+  await screen.findByText('Cotton shirt');
+
+  fireEvent.click(screen.getByRole('button', { name: /Export Excel/i }));
+  await waitFor(() =>
+    expect(downloadAdminFile).toHaveBeenCalledWith(
+      expect.stringContaining('admin_catalog_export?export_type=xlsx'),
+      'doordrape-catalog.xlsx',
+    )
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: /Export CSV/i })).not.toBeDisabled());
+
+  fireEvent.click(screen.getByRole('button', { name: /Export CSV/i }));
+  await waitFor(() =>
+    expect(downloadAdminFile).toHaveBeenCalledWith(
+      expect.stringContaining('admin_catalog_export?export_type=csv'),
+      'doordrape-catalog.csv',
+    )
+  );
 });
 
 

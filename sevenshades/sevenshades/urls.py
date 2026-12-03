@@ -193,6 +193,7 @@ urlpatterns = [
     path('api/admin_explore_get', admin_workspace_views.Admin_Explore_Get),
     path('api/admin_explore_save', admin_workspace_views.Admin_Explore_Save),
     path('api/admin_explore_upload_image', admin_workspace_views.Admin_Explore_Upload_Image),
+    path('api/admin_catalog_export', admin_workspace_views.Admin_Catalog_Export),
     path('api/admin_coupon_list', coupon_views.AdminCouponList),
     path('api/admin_coupon_save', coupon_views.AdminCouponSave),
     path('api/admin_coupon_toggle', coupon_views.AdminCouponToggle),

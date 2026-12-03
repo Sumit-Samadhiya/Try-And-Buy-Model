@@ -150,4 +150,28 @@ export const logout = async () => {
   return result;
 };
 
+export const downloadAdminFile = async (url, fallbackFilename = 'export.xlsx') => {
+  try {
+    const response = await api.get(url, {
+      responseType: 'blob',
+      timeout: 90000,
+      headers: tokenHeaders(url),
+    });
+    const disposition = response.headers?.['content-disposition'] || '';
+    const match = disposition.match(/filename="?([^";\n]+)"?/i);
+    const filename = match?.[1] || fallbackFilename;
+    const blobUrl = URL.createObjectURL(response.data);
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(blobUrl);
+    return { status: true, filename };
+  } catch (error) {
+    return apiError(error);
+  }
+};
+
 export { serverURL, postData, getData };

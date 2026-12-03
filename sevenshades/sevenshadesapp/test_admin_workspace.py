@@ -92,3 +92,71 @@ class AdminWorkspaceTests(TestCase):
         rider_tickets=rider.get('/api/rider_tickets').json()['data']
         self.assertEqual(rider_tickets[0]['status'],'In Progress')
         self.assertEqual(rider_tickets[0]['response'],'Take alternate bypass lane.')
+
+    def test_admin_catalog_export_xlsx_with_images_and_csv(self):
+        import tempfile
+        import zipfile
+        from io import BytesIO
+        from pathlib import Path
+        from PIL import Image
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from django.test import override_settings
+        from .models import MainCategory, MySubCategory, Brands, Product, ProductDetails
+
+        # Unauthenticated / customer / rider requests must be blocked
+        self.assertIn(self.client.get('/api/admin_catalog_export?export_type=xlsx').status_code, (401, 403))
+        self.assertIn(self.login('customer').get('/api/admin_catalog_export?export_type=csv').status_code, (401, 403))
+
+        with tempfile.TemporaryDirectory() as media_dir, override_settings(MEDIA_ROOT=media_dir):
+            img_buf = BytesIO()
+            Image.new('RGB', (120, 160), 'purple').save(img_buf, format='WEBP')
+            img_path = default_storage.save('static/export_kurti.webp', ContentFile(img_buf.getvalue()))
+
+            cat = MainCategory.objects.create(maincategoryname='Women')
+            sub = MySubCategory.objects.create(maincategoryid=cat, subcategoryname='Kurtis')
+            brand = Brands.objects.create(brandname='DoorDrape')
+            prod = Product.objects.create(
+                maincategoryid=cat,
+                subcategoryid=sub,
+                brandid=brand,
+                productname='Embroidered Anarkali',
+                description='Cotton festive wear',
+                icon=img_path,
+            )
+            ProductDetails.objects.create(
+                maincategoryid=cat,
+                subcategoryid=sub,
+                brandid=brand,
+                productid=prod,
+                productsubname='Anarkali - Wine M',
+                description='Cotton festive wear',
+                qty=8,
+                price=1499,
+                offerprice=999,
+                color='Wine',
+                size='M',
+                sku='DD-WINE-M',
+                offertype='Festive',
+                icon=img_path,
+            )
+
+            admin = self.login('admin')
+            xlsx_res = admin.get('/api/admin_catalog_export?export_type=xlsx&origin=https://doordrape.com')
+            self.assertEqual(xlsx_res.status_code, 200)
+            self.assertIn('spreadsheetml.sheet', xlsx_res['Content-Type'])
+            self.assertIn('.xlsx', xlsx_res['Content-Disposition'])
+            with zipfile.ZipFile(BytesIO(xlsx_res.content), 'r') as zf:
+                names = zf.namelist()
+                self.assertTrue(any(n.startswith('xl/media/image') for n in names), names)
+                self.assertIn('xl/worksheets/sheet1.xml', names)
+                self.assertIn('xl/worksheets/sheet2.xml', names)
+
+            csv_res = admin.get('/api/admin_catalog_export?export_type=csv&origin=https://doordrape.com')
+            self.assertEqual(csv_res.status_code, 200)
+            self.assertIn('text/csv', csv_res['Content-Type'])
+            csv_text = csv_res.content.decode('utf-8-sig')
+            self.assertIn('Embroidered Anarkali', csv_text)
+            self.assertIn('Anarkali - Wine M', csv_text)
+            self.assertIn(f'https://doordrape.com/media/{img_path}', csv_text)
+            self.assertTrue(Path(media_dir, img_path).exists())
