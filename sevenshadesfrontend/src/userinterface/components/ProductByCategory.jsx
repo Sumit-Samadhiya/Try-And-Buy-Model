@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { prefetchProduct, useProductPrefetch } from '../../services/productPrefetch';
 import useWishlist from '../../services/useWishlist';
 import DynamicCardImage from './DynamicCardImage';
@@ -6,7 +5,6 @@ import './ProductByCategory.css';
 import { Link, useNavigate } from 'react-router-dom';
 
 export function ProductCard({ item, productIndex = 0, onNavigate, isWishlisted, onToggleWishlist }) {
-    const [hovered, setHovered] = useState(false);
     const isUnavailable = item.is_available === false || item.variants_count === 0;
     const hasDiscount = item.min_offerprice > 0 && item.min_price > item.min_offerprice;
     const discountPercent = hasDiscount
@@ -21,8 +19,7 @@ export function ProductCard({ item, productIndex = 0, onNavigate, isWishlisted, 
             tabIndex={0}
             onKeyDown={event => { if (event.key === 'Enter') onNavigate(item); }}
             data-prefetch-product={item.id}
-            onMouseEnter={() => { setHovered(true); prefetchProduct(item); }}
-            onMouseLeave={() => setHovered(false)}
+            onMouseEnter={() => prefetchProduct(item)}
             onFocus={() => prefetchProduct(item)}
             onTouchStart={() => prefetchProduct(item)}
             style={{ opacity: isUnavailable ? 0.8 : 1 }}
@@ -66,7 +63,6 @@ export function ProductCard({ item, productIndex = 0, onNavigate, isWishlisted, 
                     priority={productIndex < 2}
                     alt={item.productname || 'Doordrape Product'}
                     className="pbc-product-image"
-                    hovered={hovered}
                 />
             </div>
 

@@ -16,21 +16,7 @@
   object-fit: cover;
   object-position: top center;
   display: block;
-  transition: opacity 0.28s ease, transform 0.35s ease;
-}
-
-.dd-card-img--primary {
-  z-index: 1;
-  opacity: 1;
-}
-
-.dd-card-img--hover {
-  z-index: 2;
-  opacity: 0;
-}
-
-.dd-card-img--hover.is-ready {
-  opacity: 1;
+  transition: transform 0.35s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

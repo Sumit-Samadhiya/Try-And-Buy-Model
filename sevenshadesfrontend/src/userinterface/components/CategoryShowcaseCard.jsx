@@ -1,16 +1,13 @@
-import { useState } from 'react';
 import { prefetchProduct, useProductPrefetch } from '../../services/productPrefetch';
 import DynamicCardImage from './DynamicCardImage';
 import './CategoryShowcaseCard.css';
 
 function ShowcaseItemCard({ item, index, badgeText, subtext, maintext, effectivePrice, hasDiscount, discountPercent, coverSrc, onItemClick }) {
-    const [hovered, setHovered] = useState(false);
     return (
         <div
             className="csc-item"
             data-prefetch-product={item.id}
-            onMouseEnter={() => { setHovered(true); prefetchProduct(item); }}
-            onMouseLeave={() => setHovered(false)}
+            onMouseEnter={() => prefetchProduct(item)}
             onFocus={() => prefetchProduct(item)}
             onTouchStart={() => prefetchProduct(item)}
             onKeyDown={event => { if (event.key === 'Enter') onItemClick?.(item); }}
@@ -27,7 +24,6 @@ function ShowcaseItemCard({ item, index, badgeText, subtext, maintext, effective
                     priority={index < 2}
                     alt={maintext ? `${maintext} - Doorstep Try & Buy` : 'Fashion item - Doordrape'}
                     className="csc-img"
-                    hovered={hovered}
                     lockPrimary={Boolean(item.showcase_image)}
                 />
                 {badgeText && <span className="csc-badge-pill">{badgeText}</span>}

@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { responsiveImage } from '../../services/imageUrl';
 import './DynamicCardImage.css';
 
-const HOVER_DWELL_MS = 120;
 const MAX_POOL_SIZE = 3;
 
 const SESSION_SEED = (() => {
@@ -22,15 +21,6 @@ const SESSION_SEED = (() => {
   }
   return Math.floor(Math.random() * 10000);
 })();
-
-function hashVariantKey(input) {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
 
 export function collectCardImages(item, fallbackSrc = '', limit = MAX_POOL_SIZE) {
   const seen = new Set();
@@ -56,21 +46,16 @@ export function collectCardImages(item, fallbackSrc = '', limit = MAX_POOL_SIZE)
   return list.slice(0, limit);
 }
 
-export function pickSessionImageIndex(item, productIndex = 0, poolLength = 1, lockPrimary = false, seed = SESSION_SEED) {
+export function pickCardImageIndex(productIndex = 0, poolLength = 1, lockPrimary = false, seed = SESSION_SEED) {
   const count = Math.min(poolLength, MAX_POOL_SIZE);
   if (lockPrimary || count <= 1) return 0;
 
-  const hasVariantIdentity = item?.id !== undefined && item?.id !== null && item?.id !== '';
-  const variantKey = hasVariantIdentity
-    ? `${item.id}|${String(item?.color || '').toLowerCase()}`
-    : `slot:${productIndex}`;
-
-  return (hashVariantKey(variantKey) + Math.abs(Number(seed) || 0)) % count;
+  return (Math.max(0, Number(productIndex) || 0) + Math.abs(Number(seed) || 0)) % count;
 }
 
 /**
- * Single-image-per-card renderer with session-seeded variety from the first 3 images
- * and zero-waste desktop hover preview (2nd angle fetches only on intentional hover).
+ * Pure single-image card renderer: picks one image from the first 3 photos
+ * per card index (1st, 2nd, 3rd across adjacent cards) so only 1 <img> is ever loaded.
  */
 export default function DynamicCardImage({
   item,
@@ -80,51 +65,13 @@ export default function DynamicCardImage({
   priority = false,
   alt = 'DoorDrape Product',
   className = '',
-  hovered = false,
   lockPrimary = false,
   sessionSeed = SESSION_SEED,
   sizes,
 }) {
   const pool = useMemo(() => collectCardImages(item, primarySrc, MAX_POOL_SIZE), [item, primarySrc]);
-  const poolKey = pool.join('|');
-
-  const chosenIdx = useMemo(
-    () => pickSessionImageIndex(item, productIndex, pool.length, lockPrimary, sessionSeed),
-    [item?.id, item?.color, productIndex, pool.length, lockPrimary, sessionSeed],
-  );
-
-  const [showHoverPreview, setShowHoverPreview] = useState(false);
-  const [hoverReady, setHoverReady] = useState(false);
-
-  useEffect(() => {
-    setShowHoverPreview(false);
-    setHoverReady(false);
-  }, [poolKey, chosenIdx]);
-
-  useEffect(() => {
-    if (!hovered || pool.length <= 1) {
-      setShowHoverPreview(false);
-      setHoverReady(false);
-      return undefined;
-    }
-
-    const saveData =
-      typeof navigator !== 'undefined' &&
-      (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || ''));
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (saveData || reduced) return undefined;
-
-    const timer = setTimeout(() => {
-      setShowHoverPreview(true);
-    }, HOVER_DWELL_MS);
-
-    return () => clearTimeout(timer);
-  }, [hovered, pool.length]);
-
+  const chosenIdx = pickCardImageIndex(productIndex, pool.length, lockPrimary, sessionSeed);
   const activeSrc = pool[chosenIdx] || primarySrc || item?.icon || '';
-  const nextSrc = pool.length > 1 ? pool[(chosenIdx + 1) % pool.length] : null;
   const loadMode = eager ? 'eager' : 'lazy';
   const fetchPrioProps = priority ? { fetchpriority: 'high' } : {};
 
@@ -138,21 +85,8 @@ export default function DynamicCardImage({
         loading={loadMode}
         {...fetchPrioProps}
         alt={alt}
-        className={`dd-card-img dd-card-img--primary ${className}`.trim()}
+        className={`dd-card-img ${className}`.trim()}
       />
-      {showHoverPreview && nextSrc && nextSrc !== activeSrc && (
-        <img
-          width={480}
-          height={600}
-          {...responsiveImage(nextSrc, sizes)}
-          decoding="async"
-          loading="eager"
-          alt=""
-          aria-hidden="true"
-          onLoad={() => setHoverReady(true)}
-          className={`dd-card-img dd-card-img--hover ${hoverReady ? 'is-ready' : ''} ${className}`.trim()}
-        />
-      )}
     </div>
   );
 }
