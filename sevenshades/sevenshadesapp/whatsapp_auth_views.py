@@ -40,6 +40,12 @@ def _clean_phone(raw):
     return digits
 
 
+def _get_service_api_key():
+    """Retrieve shared API key for the WhatsApp Baileys microservice."""
+    configured = getattr(settings, 'WHATSAPP_SERVICE_API_KEY', None) or os.environ.get('WHATSAPP_SERVICE_API_KEY', '')
+    return str(configured).strip()
+
+
 def _call_baileys_service(endpoint, payload=None, method='POST', timeout=20):
     service_url = _get_service_url()
     url = f"{service_url}/{endpoint.lstrip('/')}"
@@ -48,6 +54,9 @@ def _call_baileys_service(endpoint, payload=None, method='POST', timeout=20):
         'User-Agent': 'SevenShades-Backend/1.0',
         'Accept': 'application/json'
     }
+    api_key = _get_service_api_key()
+    if api_key:
+        headers['x-api-key'] = api_key
     if payload is not None:
         headers['Content-Type'] = 'application/json'
     req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)

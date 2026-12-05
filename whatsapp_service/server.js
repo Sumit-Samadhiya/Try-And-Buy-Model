@@ -1,4 +1,5 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const QRCode = require('qrcode');
@@ -6,8 +7,63 @@ const { startWhatsApp, sendWhatsAppOtp, getStatus } = require('./whatsapp.servic
 
 const app = express();
 const PORT = process.env.PORT || 5001;
+const API_KEY = (process.env.WHATSAPP_SERVICE_API_KEY || '').trim();
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const ALLOWED_ORIGINS = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+);
 
-app.use(cors());
+if (!API_KEY) {
+  console.warn(
+    IS_PRODUCTION
+      ? '[WhatsApp Service] CRITICAL: WHATSAPP_SERVICE_API_KEY is not set in production; protected endpoints will return 503.'
+      : '[WhatsApp Service] WARNING: WHATSAPP_SERVICE_API_KEY is not set; local non-production mode allows unauthenticated requests.'
+  );
+}
+
+function timingSafeMatches(expected, provided) {
+  if (!expected || !provided) return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(String(provided), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function requireApiKey(req, res, next) {
+  if (!API_KEY) {
+    if (IS_PRODUCTION) {
+      return res.status(503).json({
+        success: false,
+        message: 'WhatsApp service API key is not configured.',
+      });
+    }
+    return next();
+  }
+  const headerKey = req.get('x-api-key');
+  const authHeader = req.get('authorization') || '';
+  const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const provided = headerKey || bearerKey;
+  if (!timingSafeMatches(API_KEY, provided)) {
+    return res.status(401).json({
+      success: false,
+      message: 'Unauthorized.',
+    });
+  }
+  return next();
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || ALLOWED_ORIGINS.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+  })
+);
 app.use(express.json());
 
 // Start WhatsApp Baileys engine
@@ -15,8 +71,8 @@ startWhatsApp().catch((err) => {
   console.error('[WhatsApp Service] Startup error:', err);
 });
 
-// Health & Status endpoint
-app.get('/status', (req, res) => {
+// Protected status endpoint
+app.get('/status', requireApiKey, (req, res) => {
   const status = getStatus();
   res.json({
     status: 'ok',
@@ -24,18 +80,17 @@ app.get('/status', (req, res) => {
   });
 });
 
+// Minimal public healthcheck for container orchestration
 app.get('/health', (req, res) => {
   const status = getStatus();
   res.json({
     status: status.isConnected ? 'connected' : 'waiting_qr',
-    connected: status.isConnected,
-    user: status.userJid,
-    authStoreType: status.authStoreType,
+    connected: Boolean(status.isConnected),
   });
 });
 
-// Web-based QR Code Display page for convenient phone camera scanning
-app.get('/qr', async (req, res) => {
+// Web-based QR Code Display page for authenticated operators
+app.get('/qr', requireApiKey, async (req, res) => {
   const status = getStatus();
 
   if (status.isConnected) {
@@ -137,8 +192,8 @@ app.get('/qr', async (req, res) => {
   }
 });
 
-// Send OTP endpoint
-app.post('/send-otp', async (req, res) => {
+// Send OTP endpoint (server-to-server only)
+app.post('/send-otp', requireApiKey, async (req, res) => {
   const { phone, otp } = req.body;
 
   if (!phone || !otp) {

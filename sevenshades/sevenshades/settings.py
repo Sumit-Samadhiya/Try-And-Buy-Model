@@ -37,6 +37,7 @@ if not FAST2SMS_API_KEY and _sms_key_file.exists():
 
 # WhatsApp Baileys Microservice Configuration
 WHATSAPP_SERVICE_URL = os.environ.get('WHATSAPP_SERVICE_URL', 'http://127.0.0.1:5001').strip().rstrip('/')
+WHATSAPP_SERVICE_API_KEY = os.environ.get('WHATSAPP_SERVICE_API_KEY', '').strip()
 
 
 # Quick-start development settings - unsuitable for production
@@ -95,6 +96,8 @@ MIDDLEWARE = [
 DEFAULT_FRONTENDS = [
     'http://127.0.0.1:3000',
     'http://localhost:3000',
+    'https://doordrape.com',
+    'https://www.doordrape.com',
     'https://try-and-buy-model.vercel.app',
 ]
 env_frontends = [x.strip() for x in os.environ.get('FRONTEND_ORIGINS', '').split(',') if x.strip()]
@@ -104,6 +107,9 @@ CORS_URLS_REGEX = r'^/(api|media|static|payments|health|ready)/.*$'
 
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(
     CORS_ALLOWED_ORIGINS + [
+        'https://doordrape.com',
+        'https://www.doordrape.com',
+        'https://doordrape-backend.onrender.com',
         'https://try-and-buy-model.vercel.app',
         'https://try-and-buy-model.onrender.com',
     ]
@@ -294,6 +300,7 @@ RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '')
 RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
 RECEIPT_SELLER_NAME = os.environ.get('RECEIPT_SELLER_NAME', 'Doordrape')
 RECEIPT_SELLER_ADDRESS = os.environ.get('RECEIPT_SELLER_ADDRESS', '')
+PUBLIC_STOREFRONT_URL = os.environ.get('PUBLIC_STOREFRONT_URL', 'https://doordrape.com').strip().rstrip('/')
 DOORDRAPE_UPI_VPA = os.environ.get('DOORDRAPE_UPI_VPA', '8840476647-2@ybl')
 DOORDRAPE_UPI_NAME = os.environ.get('DOORDRAPE_UPI_NAME', 'DoorDrape Fashion')
 
@@ -302,7 +309,7 @@ GEOAPIFY_API_KEY = os.environ.get('GEOAPIFY_API_KEY', '').strip()
 
 # Gemini Vision AI for Shopkeeper Quick Intake auto-naming
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
-GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.8-flash').strip() or 'gemini-3.8-flash'
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash').strip() or 'gemini-2.5-flash'
 
 # Fixed OTP is explicitly limited to local debug mode. SMS integration is pending.
 OTP_TEST_MODE = DEBUG and os.environ.get('OTP_TEST_MODE', '1') == '1'

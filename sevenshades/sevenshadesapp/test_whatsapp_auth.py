@@ -196,3 +196,26 @@ class WhatsAppAuthTests(TestCase):
         res = self.client.post('/api/auth/verify-whatsapp-otp', {'phone': self.phone, 'otp': '123456'}, content_type='application/json')
         self.assertEqual(res.status_code, 400)
         self.assertIn('expired', res.json().get('message', '').lower())
+
+    def test_whatsapp_status_requires_admin(self):
+        res = self.client.get('/api/auth/whatsapp-status')
+        self.assertEqual(res.status_code, 401)
+
+    @patch('sevenshadesapp.whatsapp_auth_views.urllib.request.urlopen')
+    def test_call_baileys_service_attaches_api_key_header(self, mock_urlopen):
+        from django.test import override_settings
+        from .whatsapp_auth_views import _call_baileys_service
+
+        class _FakeResp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{"success": true}'
+
+        mock_urlopen.return_value = _FakeResp()
+        with override_settings(WHATSAPP_SERVICE_API_KEY='secret-wa-key-123'):
+            code, body = _call_baileys_service('send-otp', {'phone': '9876543210', 'otp': '123456'})
+        self.assertEqual(code, 200)
+        self.assertTrue(body.get('success'))
+        sent_req = mock_urlopen.call_args[0][0]
+        self.assertEqual(sent_req.get_header('X-api-key'), 'secret-wa-key-123')
