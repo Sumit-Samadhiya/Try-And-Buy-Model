@@ -19,7 +19,7 @@ import MobileSearchOverlay from './MobileSearchOverlay';
 import { useTheme } from '@mui/material/styles';
 import UseMediaQuery from '@mui/material/useMediaQuery';
 import DrawerComponent from './DrawerComponent';
-import { postData, getData } from '../../services/FetchDjangoApiServices';
+import { catalogData, postData, getData } from '../../services/FetchDjangoApiServices';
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 
@@ -46,11 +46,18 @@ export default function Header() {
     const [brandList, setBrandList] = useState([]);
     const [statusSubMenu, setStatusSubMenu] = useState(false);
 
+    const fetchCatalog = typeof catalogData === 'function' ? catalogData : getData;
+
     const fetchAllSubCategory = async (id) => {
         if (!id) return;
+        setBgStatus(id);
+        const subRes = await fetchCatalog('user_subcategory_list');
+        if (subRes?.status && Array.isArray(subRes.data)) {
+            setSubCategoryList(subRes.data.filter(item => Number(item.maincategoryid) === Number(id) || item.for_both));
+            return;
+        }
         const result = await postData('user_mysubcategory_list_by_maincategoryid', { maincategoryid: id });
         setSubCategoryList(result?.data || []);
-        setBgStatus(id);
     };
 
     const fetchAllBrands = async (sid) => {
@@ -75,11 +82,12 @@ export default function Header() {
     };
 
     useEffect(() => {
-        getData('user_maincategory_list').then(result => {
-            const rows = result?.data || []; setCategories(rows);
-            fetchAllSubCategory(rows.find(c => c.maincategoryname?.toLowerCase() === 'men')?.id || rows[0]?.id);
+        if (sm_matches) return;
+        fetchCatalog('user_maincategory_list').then(result => {
+            const rows = result?.data || [];
+            setCategories(rows);
         });
-    }, []);
+    }, [sm_matches]);
 
     const showAllSubCategory = () => {
         return subCategoryList.map((item) => {

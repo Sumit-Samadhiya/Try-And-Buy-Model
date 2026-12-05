@@ -2,11 +2,12 @@ import { Alert, Snackbar, Dialog, DialogTitle, DialogContent, DialogActions, But
 import { drapeyFeedback } from '../../services/drapeyFeedback';
 import { responsiveImage, preloadResponsiveImage } from '../../services/imageUrl';
 import { trackAddToCart, trackRemoveFromCart } from '../../services/analytics';
-import React, { useState, createRef } from 'react';
+import React, { useState, createRef, lazy, Suspense } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Header from './Header';
 import Footer from './Footer';
-import { postData } from '../../services/FetchDjangoApiServices';
+import { getData, postData } from '../../services/FetchDjangoApiServices';
+import { queryClient } from '../../services/queryClient';
 import Slider from 'react-slick';
 import 'slick-carousel/slick/slick.css';
 import 'slick-carousel/slick/slick-theme.css';
@@ -22,7 +23,7 @@ import FormControl from '@mui/material/FormControl';
 import PlusMinusComponent from './PlusMinuComponent'
 import Select from '@mui/material/Select';
 import Rating from '@mui/material/Rating';
-import RecommendedProducts from './RecommendedProducts';
+const RecommendedProducts = lazy(() => import('./RecommendedProducts'));
 
 export default function ProductDetailsComponent(props) {
 
@@ -114,14 +115,47 @@ export default function ProductDetailsComponent(props) {
         } finally { setReviewBusy(false); }
     };
 
-    const loadReviews = React.useCallback(async () => {
-        if (product?.id) {
-            const res = await postData('fetch_product_reviews', { product_details_id: product.id });
+    const loadReviews = React.useCallback(async (force = false) => {
+        if (!product?.id) return;
+        const queryKey = ['product_reviews', product.id];
+        if (force) {
+            queryClient?.removeQueries?.({ queryKey });
+        }
+        const fetchFn = async () => {
+            if (typeof getData === 'function') {
+                const res = await getData(`fetch_product_reviews?product_details_id=${encodeURIComponent(product.id)}`);
+                if (res && res.status) return res;
+            }
+            return postData('fetch_product_reviews', { product_details_id: product.id });
+        };
+        try {
+            const res = queryClient?.fetchQuery
+                ? await queryClient.fetchQuery({ queryKey, queryFn: fetchFn, staleTime: 60000 })
+                : await fetchFn();
             if (res && res.status) {
                 setReviewsList(res.data || []);
             }
+        } catch {
+            // Keep existing reviews list on transient failure
         }
     }, [product?.id]);
+
+    const [showRecommendations, setShowRecommendations] = useState(() => typeof IntersectionObserver === 'undefined');
+    const recommendationsAnchorRef = React.useRef(null);
+    React.useEffect(() => {
+        if (showRecommendations || !recommendationsAnchorRef.current || typeof IntersectionObserver === 'undefined') return undefined;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setShowRecommendations(true);
+                    observer.disconnect();
+                }
+            },
+            { rootMargin: '350px 0px' }
+        );
+        observer.observe(recommendationsAnchorRef.current);
+        return () => observer.disconnect();
+    }, [showRecommendations]);
 
     React.useEffect(() => {
         loadReviews();
@@ -250,7 +284,7 @@ export default function ProductDetailsComponent(props) {
 
     React.useEffect(() => {
         const nextImg = items?.[activeImgIndex + 1];
-        if (nextImg) preloadResponsiveImage(nextImg, '(max-width: 960px) 92vw, 560px');
+        if (nextImg) preloadResponsiveImage(nextImg, '(max-width: 960px) 92vw, 560px', false, [480, 640, 960]);
     }, [items, activeImgIndex]);
 
     const show = () => {
@@ -280,7 +314,7 @@ export default function ProductDetailsComponent(props) {
                 <img
                     width={720}
                     height={900}
-                    {...responsiveImage(item, '(max-width: 960px) 92vw, 560px')}
+                    {...responsiveImage(item, '(max-width: 960px) 92vw, 560px', false, [480, 640, 960])}
                     alt={product.productid?.productname || 'Product'}
                     className="pdp-main-image"
                     loading={itemIndex === 0 ? 'eager' : 'lazy'}
@@ -309,7 +343,7 @@ export default function ProductDetailsComponent(props) {
             }
             setReviewModalOpen(false);
             notifyReview('Thank you! Your verified purchase review has been saved.', 'success');
-            loadReviews();
+            loadReviews(true);
         } catch {
             notifyReview('Unable to save your review. Your draft is still here—please try again.');
         } finally { postingReview.current = false; setReviewBusy(false); }
@@ -758,13 +792,19 @@ export default function ProductDetailsComponent(props) {
                     </div>
                 </div>
 
-                {/* Recommended for You - Cross-subcategory randomized recommendations */}
-                <RecommendedProducts
-                    currentProductId={product.productid?.id || product.productid || product.id}
-                    mainCategoryId={product.maincategoryid?.id || product.maincategoryid || product.productid?.maincategoryid?.id || product.productid?.maincategoryid}
-                    mainCategoryName={product.maincategoryid?.maincategoryname || product.categoryname || (typeof product.maincategoryid === 'string' ? product.maincategoryid : '')}
-                    currentSubcategoryId={product.subcategoryid?.id || product.subcategoryid || product.productid?.subcategoryid?.id || product.productid?.subcategoryid}
-                />
+                {/* Recommended for You - Lazy-loaded when scrolled into view */}
+                <div ref={recommendationsAnchorRef}>
+                    {showRecommendations && (
+                        <Suspense fallback={null}>
+                            <RecommendedProducts
+                                currentProductId={product.productid?.id || product.productid || product.id}
+                                mainCategoryId={product.maincategoryid?.id || product.maincategoryid || product.productid?.maincategoryid?.id || product.productid?.maincategoryid}
+                                mainCategoryName={product.maincategoryid?.maincategoryname || product.categoryname || (typeof product.maincategoryid === 'string' ? product.maincategoryid : '')}
+                                currentSubcategoryId={product.subcategoryid?.id || product.subcategoryid || product.productid?.subcategoryid?.id || product.productid?.subcategoryid}
+                            />
+                        </Suspense>
+                    )}
+                </div>
             </div>
             <Footer />
         </div>

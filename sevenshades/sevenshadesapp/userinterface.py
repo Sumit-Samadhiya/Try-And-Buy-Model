@@ -361,7 +361,7 @@ def User_ProductsDetails_By_Id(request):
           cache_key = f"product_details_{pid}"
           cached = cache.get(cache_key)
           if cached is not None:
-               return JsonResponse({"data": cached, "status": True})
+               return _cached_json({"data": cached, "status": True})
 
           productdetails_list = ProductDetails.objects.filter(productid_id=pid).select_related(
               'maincategoryid', 'subcategoryid', 'brandid', 'productid'

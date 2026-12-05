@@ -80,7 +80,7 @@ export default function DynamicCardImage({
       <img
         width={480}
         height={600}
-        {...responsiveImage(activeSrc, sizes)}
+        {...responsiveImage(activeSrc, sizes, false, [320, 480, 640])}
         decoding="async"
         loading={loadMode}
         {...fetchPrioProps}

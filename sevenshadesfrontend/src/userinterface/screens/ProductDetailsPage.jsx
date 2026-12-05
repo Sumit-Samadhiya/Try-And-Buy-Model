@@ -49,7 +49,7 @@ export default function ProductDetailsPage(props){
 
     useEffect(() => {
         if (location.state?.previewImage) {
-            preloadResponsiveImage(location.state.previewImage, '(max-width: 960px) 92vw, 560px');
+            preloadResponsiveImage(location.state.previewImage, '(max-width: 960px) 92vw, 560px', false, [480, 640, 960]);
         }
     }, [location.state?.previewImage]);
 

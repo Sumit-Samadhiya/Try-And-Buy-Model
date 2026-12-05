@@ -1,7 +1,6 @@
 import RouteSeo from './services/RouteSeo';
 import PageTracker from './services/PageTracker';
 import DoordrapeLoader from './userinterface/components/DoordrapeLoader';
-import CurtainIntro from './userinterface/components/CurtainIntro';
 import RequireSession from './services/RequireSession';
 import { getData, clearCachedAccounts } from './services/FetchDjangoApiServices';
 import { useEffect, useState, lazy, Suspense } from 'react';
@@ -35,11 +34,17 @@ const NotFound = lazy(() => import('./userinterface/screens/NotFound'));
 
 function App() {
   const dispatch = useDispatch();
-  const [introReady, setIntroReady] = useState(false);
+  const [idleWidgetsReady, setIdleWidgetsReady] = useState(false);
+
   useEffect(() => {
-    const ready = () => setIntroReady(true);
-    window.addEventListener('doordrape-home-ready', ready);
-    return () => window.removeEventListener('doordrape-home-ready', ready);
+    let active = true;
+    const enableIdle = () => { if (active) setIdleWidgetsReady(true); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(enableIdle, { timeout: 1500 });
+      return () => { active = false; window.cancelIdleCallback?.(id); };
+    }
+    const timer = setTimeout(enableIdle, 900);
+    return () => { active = false; clearTimeout(timer); };
   }, []);
 
   useEffect(() => {
@@ -57,7 +62,6 @@ function App() {
 
   return (
     <div>
-      <CurtainIntro ready={introReady} />
       <BrowserRouter>
       <RouteSeo />
       <PageTracker />
@@ -88,10 +92,12 @@ function App() {
         <Route element={<TermsAndConditions />} path="/terms-and-conditions" />
         <Route path="*" element={<NotFound />} />
       </Routes></Suspense>
-      <Suspense fallback={null}>
-        <DrapeyGuide />
-        <CookieConsent />
-      </Suspense>
+      {idleWidgetsReady && (
+        <Suspense fallback={null}>
+          <DrapeyGuide />
+          <CookieConsent />
+        </Suspense>
+      )}
       </BrowserRouter>
     </div>
   );

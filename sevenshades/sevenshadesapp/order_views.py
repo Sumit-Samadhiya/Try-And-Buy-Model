@@ -252,9 +252,14 @@ def SubmitProductReview(request):
 @api_view(['POST', 'GET'])
 def FetchProductReviews(request):
     try:
-        product_details_id = request.data.get('product_details_id') or request.GET.get('product_details_id')
-        reviews = ProductReview.objects.filter(product_details_id=product_details_id).order_by('-id')
-        return JsonResponse({'status': True, 'data': ProductReviewSerializer(reviews, many=True).data}, safe=False)
+        product_details_id = request.GET.get('product_details_id') if request.method == 'GET' else request.data.get('product_details_id')
+        if not product_details_id or not str(product_details_id).isdigit():
+            return JsonResponse({'status': True, 'data': []}, safe=False)
+        reviews = ProductReview.objects.filter(product_details_id=int(product_details_id)).order_by('-id')
+        response = JsonResponse({'status': True, 'data': ProductReviewSerializer(reviews, many=True).data}, safe=False)
+        if request.method == 'GET':
+            response['Cache-Control'] = 'public, max-age=30, stale-while-revalidate=120'
+        return response
     except Exception:
         logger.exception('FetchProductReviews failed')
         return JsonResponse({'status': False, 'data': []}, safe=False)

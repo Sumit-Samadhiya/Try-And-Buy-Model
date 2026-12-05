@@ -7,6 +7,7 @@ import CategoryShowcaseCard from "../components/CategoryShowcaseCard";
 import BudgetBazaarComponent from "../components/BudgetBazaarComponent";
 import Footer from "../components/Footer";
 import { catalogData, warmBackend } from "../../services/FetchDjangoApiServices";
+import { queryClient } from "../../services/queryClient";
 import MainCategoryComponent from "../components/MainCategoryComponent";
 import HowItWorksSection from "../components/HowItWorksSection";
 import HomeFaqSection from "../components/HomeFaqSection";
@@ -108,6 +109,12 @@ export default function Home(props) {
     const loadHomeData = useCallback(async () => {
         const boot = await catalogData('user_home_bootstrap');
         if (boot && boot.status && Array.isArray(boot.maincategories)) {
+            queryClient?.setQueryData?.(['catalog', 'user_maincategory_list', null], { status: true, data: boot.maincategories });
+            queryClient?.setQueryData?.(['catalog', 'user_subcategory_list', null], { status: true, data: boot.subcategories || [] });
+            queryClient?.setQueryData?.(['catalog', 'user_banner_list', null], { status: true, data: boot.banners || [] });
+            if (Array.isArray(boot.budget_deals)) {
+                queryClient?.setQueryData?.(['catalog', 'user_budget_bazaar_list', null], { status: true, data: boot.budget_deals });
+            }
             applyBanners(boot.banners || []);
             const subs = boot.subcategories || [];
             setSubCategoryList(subs);
@@ -192,7 +199,7 @@ export default function Home(props) {
 
     return (
         <div style={{ position: 'relative', width: '100%', maxWidth: '100%', overflowX: 'clip', backgroundColor: '#f8fafc', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-            <CurtainIntro ready={!loading} minDuration={650} maxDuration={3000} />
+            <CurtainIntro ready={!loading} minDuration={350} maxDuration={1800} />
             <Header />
             {loading ? (
                 <main style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', flexGrow: 1 }}>

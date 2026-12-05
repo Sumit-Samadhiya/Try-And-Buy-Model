@@ -129,10 +129,10 @@ export default function RecommendedProducts({
 
         try {
             if (mainCategoryId) {
-                // Try cached catalog endpoint first
-                let res = await catalogData('user_products_maincategory', { maincategoryid: Number(mainCategoryId) });
+                // Try cached catalog endpoint first with bounded payload size
+                let res = await catalogData('user_products_maincategory', { maincategoryid: Number(mainCategoryId), limit: 24 });
                 if (!res || !res.status || !Array.isArray(res.data) || res.data.length === 0) {
-                    res = await postData('user_products_maincategory', { maincategoryid: Number(mainCategoryId) });
+                    res = await postData('user_products_maincategory', { maincategoryid: Number(mainCategoryId), limit: 24 });
                 }
                 if (res && res.status && Array.isArray(res.data)) {
                     products = res.data;
@@ -143,9 +143,9 @@ export default function RecommendedProducts({
             }
 
             // Fallback: If no products found by category ID, or mainCategoryId wasn't provided,
-            // query global product list and filter by category if known
+            // query bounded catalog page instead of full unpaginated catalog
             if (products.length === 0) {
-                const globalRes = await getData('user_product_list');
+                const globalRes = await getData('user_product_list?page=1&page_size=24');
                 if (globalRes && globalRes.status && Array.isArray(globalRes.data)) {
                     if (catName) {
                         const targetLower = catName.toLowerCase();
@@ -200,6 +200,7 @@ export default function RecommendedProducts({
                 productid: itemId,
                 color: item.color,
                 size: item.available_sizes?.[0] || '',
+                previewImage: item.showcase_image || item.icon || '',
             },
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
