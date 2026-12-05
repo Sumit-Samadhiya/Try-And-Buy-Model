@@ -29,7 +29,13 @@ def CheckCostumerLogin(request):
     account, error = authenticate_account(request, 'customer', mobile, password)
     if error is not None:
         return error
-    return JsonResponse({'status': True, 'data': [SignUpSerializer(account).data]})
+    from .mobile_tokens import issue_token
+    return JsonResponse({
+        'status': True,
+        'token': issue_token(account, 'customer'),
+        'token_type': 'Bearer',
+        'data': [SignUpSerializer(account).data],
+    })
 
 
 @api_view(['POST'])

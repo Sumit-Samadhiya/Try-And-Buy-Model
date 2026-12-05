@@ -49,13 +49,13 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    clearCachedAccounts();
+    clearCachedAccounts(true);
     const clear = () => dispatch({ type: 'CLEAR_USER' });
     window.addEventListener('session-cleared', clear);
     getData('auth_session').then(result => {
       if (!active) return;
       if (result.status && result.role === 'customer') dispatch({ type: 'ADD_USER', payLoad: [result.data.mobileno, result.data] });
-      else clear();
+      else if (result.httpStatus === 401) clear();
     });
     return () => { active = false; window.removeEventListener('session-cleared', clear); };
   }, [dispatch]);

@@ -19,6 +19,7 @@ import Container from '@mui/material/Container';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { useState } from 'react';
 import { postData, clearCachedAccounts } from '../../services/FetchDjangoApiServices';
+import { markVerifiedSession } from '../../services/RequireSession';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
 
@@ -59,6 +60,8 @@ export default function AdminLogin() {
       const result = await postData('check_admin_login', { emailid, password });
       if (result?.status) {
         clearCachedAccounts(true);
+        if (result.token) localStorage.setItem('sevenshades_token', result.token);
+        markVerifiedSession('admin', result.data?.[0] || null);
         navigate('/admindashboard');
       } else {
         setError(result?.message || 'Unable to sign in');

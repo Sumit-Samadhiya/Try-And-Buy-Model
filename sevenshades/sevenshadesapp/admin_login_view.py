@@ -1,5 +1,6 @@
 from django.http import JsonResponse
 from rest_framework.decorators import api_view
+from .mobile_tokens import issue_token
 from .security import authenticate_account, failure
 from .serializer import AdminLoginSerializer
 
@@ -12,4 +13,9 @@ def CheckAdminLogin(request):
     account, error = authenticate_account(request, 'admin', email, password)
     if error is not None:
         return error
-    return JsonResponse({'status': True, 'data': [AdminLoginSerializer(account).data]})
+    return JsonResponse({
+        'status': True,
+        'token': issue_token(account, 'admin'),
+        'token_type': 'Bearer',
+        'data': [AdminLoginSerializer(account).data],
+    })

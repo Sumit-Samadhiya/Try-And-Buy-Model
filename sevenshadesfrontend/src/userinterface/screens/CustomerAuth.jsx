@@ -10,6 +10,7 @@ import ArrowBack from '@mui/icons-material/ArrowBack';
 import WhatsApp from '@mui/icons-material/WhatsApp';
 import Swal from 'sweetalert2';
 import { postData, clearCachedAccounts, prepareSession } from '../../services/FetchDjangoApiServices';
+import { markVerifiedSession } from '../../services/RequireSession';
 import { validateFields } from '../../services/validation';
 import { trackAuthEvent } from '../../services/analytics';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
@@ -296,6 +297,7 @@ export default function CustomerAuth({ kind = 'login' }) {
       }
       const user = res.user || (res.data && res.data[0]);
       if (user) {
+        markVerifiedSession('customer', user);
         dispatch({ type: 'ADD_USER', payLoad: [user.mobileno, user] });
         trackAuthEvent(signup ? 'signup_success' : 'login_success', user.mobileno);
       }
@@ -363,6 +365,7 @@ export default function CustomerAuth({ kind = 'login' }) {
       if (result.token) {
         localStorage.setItem('sevenshades_token', result.token);
       }
+      markVerifiedSession('customer', user);
       dispatch({ type: 'ADD_USER', payLoad: [user.mobileno, user] });
       trackAuthEvent('login_success', user.mobileno);
 

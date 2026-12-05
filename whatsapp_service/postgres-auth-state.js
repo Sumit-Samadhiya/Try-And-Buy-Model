@@ -111,6 +111,12 @@ async function usePostgresAuthState(pool) {
 
   const existingCreds = await readData('creds');
   const creds = existingCreds || initAuthCreds();
+  let writeChain = Promise.resolve();
+  const enqueueWrite = (fn) => {
+    const next = writeChain.then(fn, fn);
+    writeChain = next.catch(() => {});
+    return next;
+  };
 
   if (existingCreds) {
     console.log('[WhatsApp Service] 🔄 Restored existing WhatsApp credentials from PostgreSQL.');
@@ -163,24 +169,24 @@ async function usePostgresAuthState(pool) {
           return data;
         },
         set: async (data) => {
-          const tasks = [];
-          for (const category in data) {
-            for (const id in data[category]) {
-              const value = data[category][id];
-              const sid = `${category}-${id}`;
-              if (value) {
-                tasks.push(writeData(value, sid));
-              } else {
-                tasks.push(removeData(sid));
+          return enqueueWrite(async () => {
+            for (const category in data) {
+              for (const id in data[category]) {
+                const value = data[category][id];
+                const sid = `${category}-${id}`;
+                if (value) {
+                  await writeData(value, sid);
+                } else {
+                  await removeData(sid);
+                }
               }
             }
-          }
-          await Promise.all(tasks);
+          });
         },
       },
     },
     saveCreds: async () => {
-      return writeData(creds, 'creds');
+      return enqueueWrite(() => writeData(creds, 'creds'));
     },
     clearSession,
     hasExistingSession,

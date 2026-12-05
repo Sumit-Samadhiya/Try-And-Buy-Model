@@ -97,7 +97,7 @@ export default function MyBag(props) {
         return items.map((item) => (
             <div key={item.id} className="product-card">
                 <img
-                    src={item?.productid?.icon ? imageUrl(item.productid.icon) : imageUrl(item.icon?.split(',')[0] || '')}
+                    src={imageUrl(item.selectedImage || item.icon?.split(',')[0]?.trim() || item?.productid?.icon || '')}
                     alt={item?.productname || "Trial product item"}
                     className="product-image"
                     loading="lazy"

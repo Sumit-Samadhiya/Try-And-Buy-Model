@@ -225,7 +225,8 @@ export default function ProductDetailsComponent(props) {
             return;
         }
 
-        const payload = { ...product, qty: v, selectedSize: product.size };
+        const chosenPhoto = (items[activeImgIndex] || items[0] || '').trim();
+        const payload = { ...product, qty: v, selectedSize: product.size, selectedImage: chosenPhoto };
         if (v >= 1) {
             dispatch({ type: 'ADD_PRODUCT', payLoad: [product.id, payload] });
             drapeyFeedback('YAAHOOO! 🎉 Zabardast choice! Ye outfit aap par bohot jachega! Bag me add ho gaya! 💃🕺', 'add_to_cart');

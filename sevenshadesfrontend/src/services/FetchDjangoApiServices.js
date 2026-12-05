@@ -133,7 +133,10 @@ const postData = async (url, body) => {
     const timeout = url.startsWith('intake_photoshoot') ? 150000 : (body instanceof FormData ? 90000 : 20000);
     const result = (await api.post(url, body, { headers, timeout })).data;
     if (result.status && (loginEndpoints.has(url.replace(/\/$/, '')) || ['otp_login', 'signup_submit', 'auth/verify-otp', 'auth_logout'].includes(url.replace(/\/$/, '')))) clearCsrfToken();
-    if (result.status && loginEndpoints.has(url.replace(/\/$/, ''))) localStorage.removeItem('sevenshades_token');
+    if (result.status && loginEndpoints.has(url.replace(/\/$/, ''))) {
+      if (result.token) localStorage.setItem('sevenshades_token', result.token);
+      else localStorage.removeItem('sevenshades_token');
+    }
     return result;
   } catch (error) {
     if (error.response?.status === 403) clearCsrfToken();

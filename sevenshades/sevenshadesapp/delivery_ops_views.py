@@ -194,7 +194,13 @@ def DeliveryRiderLogin(request):
     rider, error = authenticate_account(request, 'rider', identifier, password)
     if error is not None:
         return error
-    return JsonResponse({'status': True, 'data': DeliveryRiderSerializer(rider).data})
+    from .mobile_tokens import issue_token
+    return JsonResponse({
+        'status': True,
+        'token': issue_token(rider, 'rider'),
+        'token_type': 'Bearer',
+        'data': DeliveryRiderSerializer(rider).data,
+    })
 
 
 def delivery_mutation(callback):

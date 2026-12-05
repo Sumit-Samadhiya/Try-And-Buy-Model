@@ -10,6 +10,7 @@ const {
   DisconnectReason,
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const qrcodeTerminal = require('qrcode-terminal');
@@ -18,6 +19,10 @@ const fs = require('fs');
 const { createPostgresPool, usePostgresAuthState } = require('./postgres-auth-state');
 
 const AUTH_FOLDER = process.env.AUTH_FOLDER || path.join(__dirname, 'auth_info_baileys');
+const silentLogger = pino({ level: 'silent' });
+const SENT_MESSAGE_TTL_MS = 15 * 60 * 1000;
+const MAX_SENT_CACHE = 500;
+const JID_CACHE_TTL_MS = 10 * 60 * 1000;
 
 let sock = null;
 let currentQr = null;
@@ -26,6 +31,40 @@ let userJid = null;
 let reconnectAttempts = 0;
 let pgPool = null;
 let activeAuthStore = null;
+let startPromise = null;
+let reconnectTimer = null;
+
+// Cache recently sent messages so Baileys can answer Signal decryption retry receipts
+const sentMessages = new Map();
+// Cache resolved WhatsApp JIDs to avoid redundant onWhatsApp lookups
+const jidCache = new Map();
+// Serialize consecutive OTP sends per recipient JID so Signal ratchet updates never race
+const sendQueues = new Map();
+
+function rememberSentMessage(messageId, messageContent) {
+  if (!messageId || !messageContent) return;
+  const now = Date.now();
+  for (const [id, entry] of sentMessages.entries()) {
+    if (now - entry.ts > SENT_MESSAGE_TTL_MS || sentMessages.size >= MAX_SENT_CACHE) {
+      sentMessages.delete(id);
+    } else {
+      break;
+    }
+  }
+  sentMessages.set(messageId, { message: messageContent, ts: now });
+}
+
+function getRememberedMessage(key) {
+  const id = key?.id;
+  if (!id) return undefined;
+  const entry = sentMessages.get(id);
+  if (!entry) return undefined;
+  if (Date.now() - entry.ts > SENT_MESSAGE_TTL_MS) {
+    sentMessages.delete(id);
+    return undefined;
+  }
+  return entry.message;
+}
 
 /**
  * Initializes authentication state adapter.
@@ -75,80 +114,133 @@ async function getAuthState() {
 }
 
 async function startWhatsApp() {
-  try {
-    activeAuthStore = await getAuthState();
-    const { state, saveCreds } = activeAuthStore;
-    const { version, isLatest } = await fetchLatestBaileysVersion();
-
-    console.log(
-      `[WhatsApp Service] Starting Baileys (${activeAuthStore.type.toUpperCase()} auth, WA version: ${version.join('.')}, isLatest: ${isLatest})...`
-    );
-
-    sock = makeWASocket({
-      version,
-      logger: pino({ level: 'silent' }),
-      printQRInTerminal: false,
-      auth: state,
-      browser: ['Doordrape OTP Engine', 'Chrome', '1.0.0'],
-      connectTimeoutMs: 60000,
-      defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 25000,
-    });
-
-    sock.ev.on('connection.update', async (update) => {
-      const { connection, lastDisconnect, qr } = update;
-
-      if (qr) {
-        currentQr = qr;
-        console.log('\n======================================================');
-        console.log('[WhatsApp Service] Scan this QR code with WhatsApp (Linked Devices):');
-        console.log('======================================================\n');
-        qrcodeTerminal.generate(qr, { small: true });
-        console.log('======================================================\n');
+  if (startPromise) return startPromise;
+  startPromise = (async () => {
+    try {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (sock) {
+        try {
+          sock.ev.removeAllListeners();
+          sock.ws?.close?.();
+        } catch (_) {}
+        sock = null;
       }
 
-      if (connection === 'open') {
-        isConnected = true;
-        currentQr = null;
-        reconnectAttempts = 0;
-        userJid = sock.user ? sock.user.id : null;
-        console.log(`\n✅ [WhatsApp Service] Connected successfully as ${userJid} (${activeAuthStore.type} session persisted)`);
-      }
+      activeAuthStore = await getAuthState();
+      const { state, saveCreds } = activeAuthStore;
+      const { version, isLatest } = await fetchLatestBaileysVersion();
 
-      if (connection === 'close') {
-        isConnected = false;
-        const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      console.log(
+        `[WhatsApp Service] Starting Baileys (${activeAuthStore.type.toUpperCase()} auth, WA version: ${version.join('.')}, isLatest: ${isLatest})...`
+      );
 
-        console.log(
-          `⚠️ [WhatsApp Service] Connection closed. Reason code: ${statusCode}. Reconnecting: ${shouldReconnect}`
-        );
+      sock = makeWASocket({
+        version,
+        logger: silentLogger,
+        printQRInTerminal: false,
+        auth: {
+          creds: state.creds,
+          keys: makeCacheableSignalKeyStore(state.keys, silentLogger),
+        },
+        getMessage: async (key) => getRememberedMessage(key),
+        markOnlineOnConnect: false,
+        syncFullHistory: false,
+        generateHighQualityLinkPreview: false,
+        connectTimeoutMs: 60000,
+        defaultQueryTimeoutMs: 60000,
+        keepAliveIntervalMs: 25000,
+      });
 
-        if (shouldReconnect) {
-          reconnectAttempts++;
-          const delay = Math.min(3000 * reconnectAttempts, 15000);
-          console.log(`[WhatsApp Service] Reconnecting in ${delay / 1000}s...`);
-          setTimeout(() => {
-            startWhatsApp();
-          }, delay);
-        } else {
-          console.log('❌ [WhatsApp Service] Logged out. Clearing stored credentials to request new QR...');
-          currentQr = null;
-          if (activeAuthStore?.clearSession) {
-            await activeAuthStore.clearSession();
-          }
-          setTimeout(() => startWhatsApp(), 2000);
+      sock.ev.on('connection.update', async (update) => {
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+          currentQr = qr;
+          console.log('\n======================================================');
+          console.log('[WhatsApp Service] Scan this QR code with WhatsApp (Linked Devices):');
+          console.log('======================================================\n');
+          qrcodeTerminal.generate(qr, { small: true });
+          console.log('======================================================\n');
         }
-      }
-    });
 
-    sock.ev.on('creds.update', saveCreds);
+        if (connection === 'open') {
+          isConnected = true;
+          currentQr = null;
+          reconnectAttempts = 0;
+          userJid = sock.user ? sock.user.id : null;
+          console.log(`\n✅ [WhatsApp Service] Connected successfully as ${userJid} (${activeAuthStore.type} session persisted)`);
+        }
 
-    return sock;
-  } catch (err) {
-    console.error('[WhatsApp Service] Fatal error starting WhatsApp service:', err.message);
-    throw err;
+        if (connection === 'close') {
+          isConnected = false;
+          const statusCode = lastDisconnect?.error?.output?.statusCode;
+          const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+
+          console.log(
+            `⚠️ [WhatsApp Service] Connection closed. Reason code: ${statusCode}. Reconnecting: ${shouldReconnect}`
+          );
+
+          if (shouldReconnect) {
+            reconnectAttempts++;
+            const delay = Math.min(3000 * reconnectAttempts, 15000);
+            console.log(`[WhatsApp Service] Reconnecting in ${delay / 1000}s...`);
+            if (!reconnectTimer) {
+              reconnectTimer = setTimeout(() => {
+                reconnectTimer = null;
+                startWhatsApp().catch(() => {});
+              }, delay);
+            }
+          } else {
+            console.log('❌ [WhatsApp Service] Logged out. Clearing stored credentials to request new QR...');
+            currentQr = null;
+            if (activeAuthStore?.clearSession) {
+              await activeAuthStore.clearSession();
+            }
+            if (!reconnectTimer) {
+              reconnectTimer = setTimeout(() => {
+                reconnectTimer = null;
+                startWhatsApp().catch(() => {});
+              }, 2000);
+            }
+          }
+        }
+      });
+
+      sock.ev.on('creds.update', saveCreds);
+
+      return sock;
+    } catch (err) {
+      console.error('[WhatsApp Service] Fatal error starting WhatsApp service:', err.message);
+      throw err;
+    } finally {
+      startPromise = null;
+    }
+  })();
+  return startPromise;
+}
+
+async function resolveTargetJid(cleaned) {
+  const cached = jidCache.get(cleaned);
+  if (cached && Date.now() - cached.ts < JID_CACHE_TTL_MS) {
+    return cached.jid;
   }
+  const fallbackJid = `${cleaned}@s.whatsapp.net`;
+  try {
+    if (typeof sock?.onWhatsApp === 'function') {
+      const results = await sock.onWhatsApp(cleaned);
+      const match = Array.isArray(results) ? results.find((r) => r?.exists) : null;
+      if (match?.jid) {
+        jidCache.set(cleaned, { jid: match.jid, ts: Date.now() });
+        return match.jid;
+      }
+    }
+  } catch (err) {
+    console.warn(`[WhatsApp Service] onWhatsApp lookup failed for ${cleaned}: ${err.message}`);
+  }
+  return fallbackJid;
 }
 
 /**
@@ -168,21 +260,36 @@ async function sendWhatsAppOtp(phoneNumber, otpCode) {
     cleaned = '91' + cleaned;
   }
 
-  const jid = `${cleaned}@s.whatsapp.net`;
-  const messageText = `Your verification code is: ${otpCode}. Valid for 5 minutes. Please do not share this code.`;
+  const runSend = async () => {
+    const jid = await resolveTargetJid(cleaned);
+    const messageText = `Your verification code is: ${otpCode}. Valid for 5 minutes. Please do not share this code.`;
 
-  try {
-    const sent = await sock.sendMessage(jid, { text: messageText });
-    return {
-      success: true,
-      messageId: sent?.key?.id,
-      jid,
-      timestamp: Date.now(),
-    };
-  } catch (error) {
-    console.error(`[WhatsApp Service] Failed to send OTP to ${jid}:`, error);
-    throw error;
-  }
+    try {
+      const sent = await sock.sendMessage(jid, { text: messageText });
+      if (sent?.key?.id && sent?.message) {
+        rememberSentMessage(sent.key.id, sent.message);
+      }
+      return {
+        success: true,
+        messageId: sent?.key?.id,
+        jid,
+        timestamp: Date.now(),
+      };
+    } catch (error) {
+      console.error(`[WhatsApp Service] Failed to send OTP to ${jid}:`, error);
+      throw error;
+    }
+  };
+
+  const prev = sendQueues.get(cleaned) || Promise.resolve();
+  const next = prev.then(runSend, runSend);
+  const cleanup = next.finally(() => {
+    if (sendQueues.get(cleaned) === cleanup) {
+      sendQueues.delete(cleaned);
+    }
+  });
+  sendQueues.set(cleaned, cleanup);
+  return next;
 }
 
 function getStatus() {

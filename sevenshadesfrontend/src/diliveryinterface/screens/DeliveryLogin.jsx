@@ -32,6 +32,7 @@ import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import { useNavigate, Link } from 'react-router-dom';
 import { setDeliveryLogin } from '../data/deliverySessionStore';
 import { postData, clearCachedAccounts } from '../../services/FetchDjangoApiServices';
+import { markVerifiedSession } from '../../services/RequireSession';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
 
 export default function DeliveryLogin() {
@@ -168,6 +169,8 @@ export default function DeliveryLogin() {
       }
 
       clearCachedAccounts(true);
+      if (result.token) localStorage.setItem('sevenshades_token', result.token);
+      markVerifiedSession('rider', result.data || null);
       setDeliveryLogin(result.data);
       navigate('/delivery/dashboard');
     } catch (err) {
