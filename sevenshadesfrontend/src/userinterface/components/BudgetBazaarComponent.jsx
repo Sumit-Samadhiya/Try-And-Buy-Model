@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { responsiveImage } from '../../services/imageUrl';
+import { getImageFallbackSources } from '../../services/imageUrl';
 import { getData } from '../../services/FetchDjangoApiServices';
 import './BudgetBazaarComponent.css';
 
@@ -84,12 +84,9 @@ export default function BudgetBazaarComponent({ subcategories = [], initialDeals
                     const category = subcategories.find(sub => Number(sub.id) === Number(item.subcategoryid));
                     const categoryIcon = category?.icon || item.subcategory_icon || item.maincategory_icon;
 
-                    const primarySrc = item.icon ? responsiveImage(item.icon, '(max-width: 600px) 45vw, 22vw').src : null;
-                    const fallbackCatSrc = categoryIcon ? responsiveImage(categoryIcon, '(max-width: 600px) 45vw, 22vw').src : null;
-
                     const sources = [...new Set([
-                        primarySrc,
-                        fallbackCatSrc,
+                        ...(item.icon ? getImageFallbackSources(item.icon, '(max-width: 600px) 45vw, 22vw') : []),
+                        ...(categoryIcon ? getImageFallbackSources(categoryIcon, '(max-width: 600px) 45vw, 22vw') : []),
                         '/images/product-placeholder.svg',
                     ].filter(Boolean))];
 

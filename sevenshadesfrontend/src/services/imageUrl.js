@@ -16,16 +16,31 @@ const isManagedMediaUrl = (url) => {
   if (!url) return false;
   if (url.startsWith('/media/')) return true;
   const backendBase = serverURL.replace(/\/+$/, '');
-  return url.startsWith(`${backendBase}/media/`);
+  if (url.startsWith(`${backendBase}/media/`)) return true;
+  const cdnBase = getMediaCdnBase();
+  return Boolean(cdnBase && url.startsWith(`${cdnBase}/`));
 };
 
 const extractManagedMediaKey = (url) => {
   if (!url) return '';
+  let key = '';
   const idx = url.indexOf('/media/');
-  if (idx === -1) return '';
-  const key = url.slice(idx + '/media/'.length).split('?')[0].replace(/^\/+/, '');
+  if (idx !== -1) {
+    key = url.slice(idx + '/media/'.length).split('?')[0].replace(/^\/+/, '');
+  } else {
+    const cdnBase = getMediaCdnBase();
+    if (cdnBase && url.startsWith(`${cdnBase}/`)) {
+      key = url.slice(cdnBase.length + 1).split('?')[0].replace(/^\/+/, '');
+    }
+  }
   if (!key) return '';
   return key.startsWith('static/') ? key : `static/${key}`;
+};
+
+const buildProxyFallbackUrl = (managedKey) => {
+  if (!managedKey) return '';
+  const base = mediaBase();
+  return base ? `${base}/media/${managedKey}` : `/media/${managedKey}`;
 };
 
 const appendMediaResize = (url, width) => {
@@ -71,8 +86,9 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
 
   if (isManagedMediaUrl(original)) {
     const cdnBase = getMediaCdnBase();
-    const managedKey = cdnBase ? extractManagedMediaKey(original) : '';
+    const managedKey = extractManagedMediaKey(original);
     const cdnOriginal = cdnBase && managedKey ? `${cdnBase}/${managedKey}` : '';
+    const proxyOriginal = buildProxyFallbackUrl(managedKey) || original;
     const primary = cdnOriginal ? `${cdnOriginal}.w${preferredWidth}.webp` : appendMediaResize(original, preferredWidth);
     const srcSet = cdnOriginal
       ? widths.map(w => `${cdnOriginal}.w${w}.webp ${w}w`).join(', ')
@@ -85,15 +101,19 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
       onError: event => {
         const target = event.currentTarget;
         target.removeAttribute('srcset');
+        if (target.dataset.fallbackKey !== primary) {
+          target.dataset.fallbackKey = primary;
+          delete target.dataset.fallback;
+        }
         if (cdnOriginal) {
-          if (!target.dataset.fallback) {
+          if (!target.dataset.fallback && primary !== cdnOriginal) {
             target.dataset.fallback = 'cdn-orig';
             target.src = cdnOriginal;
             return;
           }
-          if (target.dataset.fallback === 'cdn-orig' && original !== cdnOriginal) {
+          if (target.dataset.fallback !== 'orig' && target.dataset.fallback !== 'done' && proxyOriginal && proxyOriginal !== cdnOriginal) {
             target.dataset.fallback = 'orig';
-            target.src = original;
+            target.src = proxyOriginal;
             return;
           }
         } else if (!target.dataset.fallback && primary !== original) {
@@ -101,7 +121,8 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
           target.src = original;
           return;
         }
-        if (target.dataset.fallback === 'done') return;
+        const currentAttrSrc = typeof target.getAttribute === 'function' ? target.getAttribute('src') : target.src;
+        if (target.dataset.fallback === 'done' && String(currentAttrSrc || '').endsWith(PLACEHOLDER_IMAGE)) return;
         target.dataset.fallback = 'done';
         target.src = PLACEHOLDER_IMAGE;
       },
@@ -117,6 +138,17 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
       target.src = PLACEHOLDER_IMAGE;
     },
   };
+};
+
+export const getImageFallbackSources = (value, sizes = '(max-width: 600px) 50vw, 25vw', hero = false, customWidths = null) => {
+  const original = imageUrl(value);
+  if (!original) return [];
+  const props = responsiveImage(value, sizes, hero, customWidths);
+  const managedKey = isManagedMediaUrl(original) ? extractManagedMediaKey(original) : '';
+  const cdnBase = getMediaCdnBase();
+  const cdnOriginal = cdnBase && managedKey ? `${cdnBase}/${managedKey}` : '';
+  const proxyOriginal = managedKey ? buildProxyFallbackUrl(managedKey) : original;
+  return [...new Set([props.src, cdnOriginal, proxyOriginal, original].filter(Boolean))];
 };
 
 export const preloadResponsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', hero = false, customWidths = null) => {

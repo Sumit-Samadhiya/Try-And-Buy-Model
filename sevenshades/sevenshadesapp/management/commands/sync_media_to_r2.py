@@ -1,5 +1,7 @@
+import concurrent.futures
 import os
 import re
+import threading
 from pathlib import Path
 
 from django.conf import settings
@@ -14,6 +16,15 @@ from sevenshadesapp.cloud_media_storage import (
 from sevenshadesapp.media_storage import guess_content_type, normalize_media_path
 
 SUPPORTED_EXTENSIONS = {'.webp', '.png', '.jpg', '.jpeg', '.gif', '.avif', '.svg'}
+
+
+def _ensure_static_key(raw):
+    key = normalize_media_path(raw)
+    if not key:
+        return ''
+    if key.startswith('media/'):
+        key = key[len('media/'):]
+    return key if key.startswith('static/') else f'static/{key}'
 
 
 def _collect_local_and_db_media():
@@ -35,14 +46,14 @@ def _collect_local_and_db_media():
             if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
                 continue
             rel = file_path.relative_to(root_dir).as_posix()
-            key = normalize_media_path(f'static/{rel}')
+            key = _ensure_static_key(f'static/{rel}')
             if key and not re.search(r'\.w\d+\.webp$', key):
                 assets[key] = lambda p=file_path: p.read_bytes()
 
     try:
         from sevenshadesapp.models import StoredMediaFile
         for row in StoredMediaFile.objects.all().iterator():
-            key = normalize_media_path(row.path)
+            key = _ensure_static_key(row.path)
             if not key:
                 continue
             ext = os.path.splitext(key)[1].lower()
@@ -86,14 +97,14 @@ def _collect_referenced_db_keys():
         (ExploreCategoryItem, 'selected_image'),
     ):
         for val in model.objects.values_list(field, flat=True):
-            norm = normalize_media_path(val)
+            norm = _ensure_static_key(val)
             if norm:
                 referenced.add(norm)
 
     for model in (ProductDetails, Banner):
         for raw in model.objects.values_list('icon', flat=True):
             for token in str(raw or '').split(','):
-                norm = normalize_media_path(token)
+                norm = _ensure_static_key(token)
                 if norm:
                     referenced.add(norm)
 
@@ -101,7 +112,7 @@ def _collect_referenced_db_keys():
         items = photos_val if isinstance(photos_val, (list, tuple)) else []
         for entry in items:
             token = entry.get('path') or entry.get('url') if isinstance(entry, dict) else entry
-            norm = normalize_media_path(token)
+            norm = _ensure_static_key(token)
             if norm:
                 referenced.add(norm)
 
@@ -133,13 +144,14 @@ def sync_media_assets(r2_client=None, dry_run=False, verify_only=False, force=Fa
         'missing_referenced': [],
     }
 
+    upload_jobs = []
     for key in sorted(assets.keys()):
         raw_bytes = None
         need_canonical = force or (key not in existing_keys)
         if need_canonical:
             raw_bytes = assets[key]()
             if not dry_run and not verify_only:
-                client.put_object(key, raw_bytes, content_type=guess_content_type(key))
+                upload_jobs.append((key, raw_bytes, guess_content_type(key)))
             stats['uploaded_canonical'] += 1
         else:
             stats['skipped_canonical'] += 1
@@ -155,8 +167,26 @@ def sync_media_assets(r2_client=None, dry_run=False, verify_only=False, force=Fa
             else:
                 variants = generate_responsive_webp_variants(raw_bytes, key, widths=missing_widths)
                 for v_key, v_bytes in variants.items():
-                    client.put_object(v_key, v_bytes, content_type='image/webp')
+                    upload_jobs.append((v_key, v_bytes, 'image/webp'))
                     stats['uploaded_variants'] += 1
+
+    if upload_jobs and not dry_run and not verify_only:
+        if r2_client is not None:
+            for obj_key, obj_bytes, obj_type in upload_jobs:
+                client.put_object(obj_key, obj_bytes, content_type=obj_type)
+        else:
+            thread_local = threading.local()
+
+            def _upload_one(job):
+                obj_key, obj_bytes, obj_type = job
+                local_client = getattr(thread_local, 'client', None)
+                if local_client is None:
+                    local_client = R2Client()
+                    thread_local.client = local_client
+                local_client.put_object(obj_key, obj_bytes, content_type=obj_type)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(_upload_one, upload_jobs))
 
     known_after_sync = set(existing_keys)
     if not verify_only and client.configured:
