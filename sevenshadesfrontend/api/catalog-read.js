@@ -30,12 +30,12 @@ module.exports = async function handler(req, res) {
     const origin = new URL(process.env.CATALOG_ORIGIN || process.env.REACT_APP_API_URL || 'https://doordrape-backend.onrender.com');
     if (origin.protocol !== 'https:') throw new Error('HTTPS origin required');
     const response = await fetch(`${origin.origin}/api/${name}${search ? `?${params}` : ''}`, {
-      headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000), redirect: 'error',
+      headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(25000), redirect: 'error',
     });
     if (!response.ok) throw new Error('Origin unavailable');
     const data = await response.json();
     if (data.status !== true) throw new Error('Catalog unavailable');
-    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=120, stale-while-revalidate=43200');
     res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.status(200).json(data);
   } catch (_) {
