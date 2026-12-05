@@ -6,8 +6,9 @@
  * so monthly runtime stays well within Render's 750 free hours/month.
  */
 
-const HEALTH_URL = 'https://doordrape-backend.onrender.com/health/';
+const BACKEND_HEALTH_URL = 'https://doordrape-backend.onrender.com/health/';
 const BOOTSTRAP_WARM_URL = 'https://doordrape-backend.onrender.com/api/user_home_bootstrap';
+const WHATSAPP_HEALTH_URL = 'https://doordrape-whatsapp.onrender.com/health';
 
 const IST_OFFSET_MINUTES = 330; // +05:30
 const WINDOW_START_IST_MIN = 7 * 60 + 50; // 07:50 AM IST (pre-warms before 08:00 AM)
@@ -22,34 +23,41 @@ function getIstContext(now = new Date()) {
   return { istTime: `${hh}:${mm} IST`, istMinutes, insideWindow };
 }
 
-async function pingBackend(warmBootstrap = false) {
+async function pingEndpoint(url, timeoutMs = 45000) {
   const startedAt = Date.now();
-  const healthResp = await fetch(HEALTH_URL, {
-    method: 'GET',
-    headers: { 'User-Agent': 'DoorDrape-CF-KeepWarm/1.0' },
-    signal: AbortSignal.timeout(45000),
-  });
-  const healthMs = Date.now() - startedAt;
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { 'User-Agent': 'DoorDrape-CF-KeepWarm/1.1' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return {
+      status: resp.status,
+      ok: resp.ok,
+      ms: Date.now() - startedAt,
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      ok: false,
+      ms: Date.now() - startedAt,
+      error: String(err && err.message ? err.message : err),
+    };
+  }
+}
 
-  let bootstrapStatus = null;
-  if (warmBootstrap && healthResp.ok) {
-    try {
-      const bResp = await fetch(BOOTSTRAP_WARM_URL, {
-        method: 'GET',
-        headers: { 'User-Agent': 'DoorDrape-CF-KeepWarm/1.0' },
-        signal: AbortSignal.timeout(15000),
-      });
-      bootstrapStatus = bResp.status;
-    } catch (_) {
-      bootstrapStatus = 'timeout_or_error';
-    }
+async function pingServices(warmBootstrap = false) {
+  const [backend, whatsapp] = await Promise.all([
+    pingEndpoint(BACKEND_HEALTH_URL, 45000),
+    pingEndpoint(WHATSAPP_HEALTH_URL, 45000),
+  ]);
+
+  let bootstrap = null;
+  if (warmBootstrap && backend.ok) {
+    bootstrap = await pingEndpoint(BOOTSTRAP_WARM_URL, 15000);
   }
 
-  return {
-    healthStatus: healthResp.status,
-    healthMs,
-    bootstrapStatus,
-  };
+  return { backend, whatsapp, bootstrap };
 }
 
 export default {
@@ -60,19 +68,23 @@ export default {
       return;
     }
     const isMorningWake = istMinutes < 8 * 60 + 20;
-    const result = await pingBackend(isMorningWake);
-    console.log(`[keepwarm] Pinged Render at ${istTime}: health=${result.healthStatus} (${result.healthMs}ms) bootstrap=${result.bootstrapStatus}`);
+    const result = await pingServices(isMorningWake);
+    console.log(
+      `[keepwarm] ${istTime}: backend=${result.backend.status}(${result.backend.ms}ms) ` +
+      `whatsapp=${result.whatsapp.status}(${result.whatsapp.ms}ms)`
+    );
   },
 
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { istTime, insideWindow } = getIstContext(new Date());
     if (url.searchParams.get('ping') === '1') {
-      const result = await pingBackend(true);
+      const result = await pingServices(true);
       return Response.json({ ok: true, istTime, insideWindow, ...result });
     }
     return Response.json({
       service: 'doordrape-render-keepwarm',
+      targets: [BACKEND_HEALTH_URL, WHATSAPP_HEALTH_URL],
       scheduleUtc: '*/12 2-17 * * *',
       windowIst: '07:50-23:00 IST (~15.25h/day)',
       istTime,
