@@ -25,8 +25,8 @@ def Upload_Files(files):
     return ','.join(saved)
 
 def cleanup(names):
-    for name in names.split(','):
-        if name: default_storage.delete(name)
+    from .cloud_media_storage import safe_delete_media
+    safe_delete_media(names)
 
 def _field_value(request, key):
     value = request.data.get(key)
@@ -169,15 +169,19 @@ def ProductDetails_List(request):
 @api_view(['POST'])
 @transaction.atomic
 def EditProductDetails_Icon(request):
+    from .cloud_media_storage import safe_delete_media
     ProductDetails.objects.filter(pk=request.data.get('id')).update(qty=F('qty'))
     variant=ProductDetails.objects.select_for_update().filter(pk=request.data.get('id')).first()
     if not variant: return failure('Variant not found.',404)
+    old_names = variant.icon
     names=Upload_Files(request.FILES)
     try:
         variant.icon=names
         variant.save(update_fields=['icon'])
         if variant.productid_id:
             cache.delete(f"product_details_{variant.productid_id}")
+        cache.delete('user_home_bootstrap_v1')
+        safe_delete_media(old_names, exclude=(ProductDetails, variant.pk))
     except Exception:
         cleanup(names)
         raise

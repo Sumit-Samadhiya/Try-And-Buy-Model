@@ -244,9 +244,16 @@ STATICFILES_DIRS = (os.path.join(BASE_DIR, 'static'),)
 # secure_media_serve restricts access to image extensions only and blocks path traversal.
 MEDIA_URL = '/media/'
 MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', str(BASE_DIR)))
+R2_ACCOUNT_ID = os.environ.get('R2_ACCOUNT_ID', '').strip()
+R2_ACCESS_KEY_ID = os.environ.get('R2_ACCESS_KEY_ID', '').strip()
+R2_SECRET_ACCESS_KEY = os.environ.get('R2_SECRET_ACCESS_KEY', '').strip()
+R2_BUCKET_NAME = os.environ.get('R2_BUCKET_NAME', '').strip()
+R2_ENDPOINT_URL = os.environ.get('R2_ENDPOINT_URL', '').strip()
+R2_PUBLIC_BASE_URL = os.environ.get('R2_PUBLIC_BASE_URL', '').strip()
+MEDIA_CDN_URL = os.environ.get('MEDIA_CDN_URL', R2_PUBLIC_BASE_URL).strip()
 STORAGES = {
     'default': {
-        'BACKEND': 'sevenshadesapp.media_storage.PersistentDatabaseMediaStorage',
+        'BACKEND': 'sevenshadesapp.cloud_media_storage.CloudflareR2HybridStorage',
     },
     'staticfiles': {
         'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
@@ -256,7 +263,7 @@ STORAGES = {
 # Upload safety: non-executable file permissions and upload limits
 FILE_UPLOAD_PERMISSIONS = 0o644
 FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o755
-DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 25 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
 # Default primary key field type

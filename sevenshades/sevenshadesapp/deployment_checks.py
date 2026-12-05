@@ -9,5 +9,7 @@ def production_dependencies(app_configs, **kwargs):
     if settings.DATABASES['default']['ENGINE'].endswith('sqlite3'):
         issues.append(Warning('Production uses SQLite; configure a durable production database.', id='sevenshades.W002'))
     if settings.MEDIA_ROOT == settings.BASE_DIR:
-        issues.append(Warning('Set DJANGO_MEDIA_ROOT to persistent storage and copy existing static catalog images before switching.', id='sevenshades.W003'))
+        from sevenshadesapp.cloud_media_storage import r2_is_configured
+        if not r2_is_configured():
+            issues.append(Warning('Set DJANGO_MEDIA_ROOT or configure Cloudflare R2 (R2_*) to persist uploaded catalog media across deploys.', id='sevenshades.W003'))
     return issues

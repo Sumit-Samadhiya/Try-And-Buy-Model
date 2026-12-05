@@ -1,4 +1,5 @@
 import { queryClient } from './queryClient';
+import { compressFormDataImages } from './imageUploadCompress';
 import { validateFields } from './validation';
 import axios from 'axios';
 
@@ -130,8 +131,9 @@ const postData = async (url, body) => {
   try {
     const headers = tokenHeaders(url);
     if (!headers.Authorization) headers['X-CSRFToken'] = await prepareSession();
-    const timeout = url.startsWith('intake_photoshoot') ? 150000 : (body instanceof FormData ? 90000 : 20000);
-    const result = (await api.post(url, body, { headers, timeout })).data;
+    const requestBody = body instanceof FormData ? await compressFormDataImages(body) : body;
+    const timeout = url.startsWith('intake_photoshoot') ? 150000 : (requestBody instanceof FormData ? 90000 : 20000);
+    const result = (await api.post(url, requestBody, { headers, timeout })).data;
     if (result.status && (loginEndpoints.has(url.replace(/\/$/, '')) || ['otp_login', 'signup_submit', 'auth/verify-otp', 'auth_logout'].includes(url.replace(/\/$/, '')))) clearCsrfToken();
     if (result.status && loginEndpoints.has(url.replace(/\/$/, ''))) {
       if (result.token) localStorage.setItem('sevenshades_token', result.token);

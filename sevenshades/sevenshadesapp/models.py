@@ -367,10 +367,19 @@ import os
 
 
 def _delete_field_file(field_file):
-    """Remove an image file from active storage (disk and DB backup) when dereferenced."""
+    """Remove an image file from active storage only when no other record still references it."""
     if not field_file:
         return
     name = getattr(field_file, 'name', '')
+    if name:
+        inst = getattr(field_file, 'instance', None)
+        exclude = (inst.__class__, inst.pk) if inst is not None and getattr(inst, 'pk', None) is not None else None
+        try:
+            from sevenshadesapp.cloud_media_storage import is_media_path_referenced
+            if is_media_path_referenced(name, exclude=exclude):
+                return
+        except Exception:
+            pass
     storage = getattr(field_file, 'storage', None)
     if name and storage is not None:
         try:

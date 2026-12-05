@@ -10,11 +10,22 @@ const mediaBase = () => {
   return serverURL.replace(/\/+$/, '');
 };
 
+const getMediaCdnBase = () => String(process.env.REACT_APP_MEDIA_CDN_URL || '').trim().replace(/\/+$/, '');
+
 const isManagedMediaUrl = (url) => {
   if (!url) return false;
   if (url.startsWith('/media/')) return true;
   const backendBase = serverURL.replace(/\/+$/, '');
   return url.startsWith(`${backendBase}/media/`);
+};
+
+const extractManagedMediaKey = (url) => {
+  if (!url) return '';
+  const idx = url.indexOf('/media/');
+  if (idx === -1) return '';
+  const key = url.slice(idx + '/media/'.length).split('?')[0].replace(/^\/+/, '');
+  if (!key) return '';
+  return key.startsWith('static/') ? key : `static/${key}`;
 };
 
 const appendMediaResize = (url, width) => {
@@ -59,15 +70,33 @@ export const responsiveImage = (value, sizes = '(max-width: 600px) 50vw, 25vw', 
   if (!original) return { src: PLACEHOLDER_IMAGE };
 
   if (isManagedMediaUrl(original)) {
-    const primary = appendMediaResize(original, preferredWidth);
+    const cdnBase = getMediaCdnBase();
+    const managedKey = cdnBase ? extractManagedMediaKey(original) : '';
+    const cdnOriginal = cdnBase && managedKey ? `${cdnBase}/${managedKey}` : '';
+    const primary = cdnOriginal ? `${cdnOriginal}.w${preferredWidth}.webp` : appendMediaResize(original, preferredWidth);
+    const srcSet = cdnOriginal
+      ? widths.map(w => `${cdnOriginal}.w${w}.webp ${w}w`).join(', ')
+      : widths.map(w => `${appendMediaResize(original, w)} ${w}w`).join(', ');
+
     return {
       src: primary,
-      srcSet: widths.map(w => `${appendMediaResize(original, w)} ${w}w`).join(', '),
+      srcSet,
       sizes,
       onError: event => {
         const target = event.currentTarget;
         target.removeAttribute('srcset');
-        if (!target.dataset.fallback && primary !== original) {
+        if (cdnOriginal) {
+          if (!target.dataset.fallback) {
+            target.dataset.fallback = 'cdn-orig';
+            target.src = cdnOriginal;
+            return;
+          }
+          if (target.dataset.fallback === 'cdn-orig' && original !== cdnOriginal) {
+            target.dataset.fallback = 'orig';
+            target.src = original;
+            return;
+          }
+        } else if (!target.dataset.fallback && primary !== original) {
           target.dataset.fallback = 'orig';
           target.src = original;
           return;

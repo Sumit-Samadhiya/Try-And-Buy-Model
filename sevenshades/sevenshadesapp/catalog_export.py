@@ -36,8 +36,16 @@ def absolute_media_url(path, media_origin=DEFAULT_PUBLIC_ORIGIN):
         return ''
     if raw.startswith(('http://', 'https://')):
         return raw
-    base = str(media_origin or DEFAULT_PUBLIC_ORIGIN).rstrip('/')
     rel = raw.replace('\\', '/').lstrip('/')
+    from sevenshadesapp.cloud_media_storage import get_r2_public_base_url, r2_is_configured
+    cdn_base = get_r2_public_base_url()
+    if cdn_base and r2_is_configured():
+        if rel.startswith('media/'):
+            rel = rel[len('media/'):]
+        if not rel.startswith('static/'):
+            rel = f'static/{rel}'
+        return f'{cdn_base}/{rel}'
+    base = str(media_origin or DEFAULT_PUBLIC_ORIGIN).rstrip('/')
     if rel.startswith('media/'):
         return f'{base}/{rel}'
     if rel.startswith('static/'):
