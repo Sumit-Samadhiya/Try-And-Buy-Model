@@ -1,30 +1,32 @@
 import { BrandMark } from '../../userinterface/components/BrandLogo';
-import PaymentRecovery from './PaymentRecovery';
-import { useState } from 'react';
+import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
+import { lazy, Suspense, useState } from 'react';
 import { Box, Button, Chip, Drawer, IconButton, List, ListItemButton, ListItemText, Stack, ThemeProvider, Toolbar, Typography, createTheme } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { logout } from '../../services/FetchDjangoApiServices';
 import useOrderEvents from '../../services/useOrderEvents';
-import { SalesReport, SupportTickets } from './AdminReports';
-import AdminAnalyticsTracking from './AdminAnalyticsTracking';
-import Category from './Category';
-import DisplayAllCategory from "./DisplayAllCategory"
-import MySubCategory from './MySubCategory'
-import DisplayAllSubCategory from './DisplayAllSubCategory'
-import Brand from './Brand'
-import DisplayAllBrand from './DisplayAllBrand'
-import Product from './Product'
-import DisplayAllProduct from './DisplayAllProduct'
-import ProductDetails from './ProductDetails';
-import DisplayProductDetails from './DisplayProductDetails';
-import Banner from './Banner';
-import DeliveryOps from './DeliveryOps';
-import DisplayAllOrders from './DisplayAllOrders';
-import Dashboard from './Dashboard';
-import PincodeManager from './PincodeManager';
-import BudgetBazaarManager from './BudgetBazaarManager';
-import CouponManager from './CouponManager';
+const PaymentRecovery = lazy(() => import('./PaymentRecovery'));
+const SalesReport = lazy(() => import('./AdminReports').then(m => ({ default: m.SalesReport })));
+const SupportTickets = lazy(() => import('./AdminReports').then(m => ({ default: m.SupportTickets })));
+const AdminAnalyticsTracking = lazy(() => import('./AdminAnalyticsTracking'));
+const Category = lazy(() => import('./Category'));
+const DisplayAllCategory = lazy(() => import('./DisplayAllCategory'));
+const MySubCategory = lazy(() => import('./MySubCategory'));
+const DisplayAllSubCategory = lazy(() => import('./DisplayAllSubCategory'));
+const Brand = lazy(() => import('./Brand'));
+const DisplayAllBrand = lazy(() => import('./DisplayAllBrand'));
+const Product = lazy(() => import('./Product'));
+const DisplayAllProduct = lazy(() => import('./DisplayAllProduct'));
+const ProductDetails = lazy(() => import('./ProductDetails'));
+const DisplayProductDetails = lazy(() => import('./DisplayProductDetails'));
+const Banner = lazy(() => import('./Banner'));
+const DeliveryOps = lazy(() => import('./DeliveryOps'));
+const DisplayAllOrders = lazy(() => import('./DisplayAllOrders'));
+const Dashboard = lazy(() => import('./Dashboard'));
+const PincodeManager = lazy(() => import('./PincodeManager'));
+const BudgetBazaarManager = lazy(() => import('./BudgetBazaarManager'));
+const CouponManager = lazy(() => import('./CouponManager'));
 
 
 
@@ -291,6 +293,7 @@ export default function AdminDashboard() {
           )}
 
           <Box component="main" sx={{ p: { xs: 2, md: 3.5 }, maxWidth: 1800, width: '100%', mx: 'auto', flex: 1 }}>
+            <Suspense fallback={<DoordrapeLoader text="Loading admin workspace..." />}>
             <Routes>
               <Route path="payment-recovery" element={<PaymentRecovery />} />
               <Route index element={<Navigate to="dashboard" replace />} />
@@ -317,6 +320,7 @@ export default function AdminDashboard() {
               <Route element={<Dashboard />} path="/dashboard" />
               <Route path="*" element={<Navigate to="/admindashboard/dashboard" replace />} />
             </Routes>
+            </Suspense>
           </Box>
         </Box>
       </Box>

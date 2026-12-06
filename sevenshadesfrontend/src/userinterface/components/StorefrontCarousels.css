@@ -93,7 +93,7 @@
         aspect-ratio: 16 / 10;
         min-height: 220px;
         object-fit: cover;
-        object-position: center;
+        object-position: center top;
     }
 
     .home-banner-copy,
@@ -123,6 +123,7 @@
 
     .home-banner .slick-prev,
     .home-banner .slick-next {
+        top: 28%;
         width: 32px;
         height: 32px;
     }

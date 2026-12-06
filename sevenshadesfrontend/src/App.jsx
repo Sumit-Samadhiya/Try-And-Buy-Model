@@ -65,7 +65,6 @@ function App() {
       <BrowserRouter>
       <RouteSeo />
       <PageTracker />
-      <Suspense fallback={null}><CustomerOrderNotifications /></Suspense>
       <Suspense fallback={<DoordrapeLoader fullPage text="Loading page..." role="status" />}><Routes>
         <Route path="/" element={<Home/>} />
         <Route element={<AdminLogin/>} path="/adminlogin"/>
@@ -94,6 +93,7 @@ function App() {
       </Routes></Suspense>
       {idleWidgetsReady && (
         <Suspense fallback={null}>
+          <CustomerOrderNotifications />
           <DrapeyGuide />
           <CookieConsent />
         </Suspense>

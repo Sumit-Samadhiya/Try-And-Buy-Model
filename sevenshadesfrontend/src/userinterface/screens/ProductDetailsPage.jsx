@@ -1,7 +1,8 @@
 import { useLocation, useNavigate } from "react-router-dom"
 import { catalogData } from "../../services/FetchDjangoApiServices"
+import { queryClient } from "../../services/queryClient"
 import { preloadResponsiveImage } from "../../services/imageUrl"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { trackProductView } from "../../services/analytics"
 import ProductDetailsComponent from "../components/ProductDetailsComponent"
 import Header from "../components/Header"
@@ -20,9 +21,16 @@ export default function ProductDetailsPage(props){
         searchParams.get('id') ||
         props?.productid
 
-    const [productList, setProductList] = useState([])
-    const [loading, setLoading] = useState(true)
+    const numericProductId = Number(productid)
+    const cachedResult = Number.isSafeInteger(numericProductId) && numericProductId > 0
+        ? queryClient?.getQueryData?.(['catalog', 'user_productsdetails_by_id', { productid: numericProductId }])
+        : null
+    const initialCachedRows = cachedResult?.status && Array.isArray(cachedResult.data) ? cachedResult.data : []
+
+    const [productList, setProductList] = useState(initialCachedRows)
+    const [loading, setLoading] = useState(() => initialCachedRows.length === 0 && Boolean(productid))
     const [pageRefresh, setPageRefresh] = useState(false)
+    const trackedProductIdRef = useRef(null)
 
     const fetchAllProducts = useCallback(async () => {
         if (!productid) {
@@ -30,12 +38,26 @@ export default function ProductDetailsPage(props){
             setProductList([])
             return
         }
+        const pid = Number(productid)
+        const memCached = Number.isSafeInteger(pid) && pid > 0
+            ? queryClient?.getQueryData?.(['catalog', 'user_productsdetails_by_id', { productid: pid }])
+            : null
+        if (memCached?.status && Array.isArray(memCached.data) && memCached.data.length > 0) {
+            setProductList(memCached.data)
+            setLoading(false)
+            if (trackedProductIdRef.current !== pid) {
+                trackedProductIdRef.current = pid
+                trackProductView(memCached.data[0])
+            }
+            return
+        }
         setLoading(true)
-        const result = await catalogData('user_productsdetails_by_id', { productid: Number(productid) })
+        const result = await catalogData('user_productsdetails_by_id', { productid: pid })
         if (result && result.status && Array.isArray(result.data)) {
             setProductList(result.data)
-            if (result.data.length > 0) {
-                trackProductView(result.data[0]);
+            if (result.data.length > 0 && trackedProductIdRef.current !== pid) {
+                trackedProductIdRef.current = pid
+                trackProductView(result.data[0])
             }
         } else {
             setProductList([])
@@ -45,7 +67,7 @@ export default function ProductDetailsPage(props){
 
     useEffect(() => {
         fetchAllProducts()
-    }, [fetchAllProducts, pageRefresh])
+    }, [fetchAllProducts])
 
     useEffect(() => {
         if (location.state?.previewImage) {

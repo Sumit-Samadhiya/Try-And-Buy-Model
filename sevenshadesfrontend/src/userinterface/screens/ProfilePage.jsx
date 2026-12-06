@@ -1,6 +1,6 @@
 import useOrderEvents from '../../services/useOrderEvents';
 import { CancelTrialButton } from '../../services/TrialInventoryControls';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -48,8 +48,8 @@ import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 import NavigationRoundedIcon from '@mui/icons-material/NavigationRounded';
-import LiveRiderTrackingMap from '../components/LiveRiderTrackingMap';
-import LocationPickerModal from '../components/LocationPickerModal';
+const LiveRiderTrackingMap = lazy(() => import('../components/LiveRiderTrackingMap'));
+const LocationPickerModal = lazy(() => import('../components/LocationPickerModal'));
 import { detectAndReverseGeocode } from '../../services/reverseGeocodeService';
 import { getData, postData, logout } from '../../services/FetchDjangoApiServices';
 
@@ -2320,33 +2320,39 @@ export default function ProfilePage() {
         </Grid>
       </Grid>
       {trackingOrderId && (
-        <LiveRiderTrackingMap
-          orderId={trackingOrderId}
-          open={!!trackingOrderId}
-          onClose={() => setTrackingOrderId(null)}
-        />
+        <Suspense fallback={null}>
+          <LiveRiderTrackingMap
+            orderId={trackingOrderId}
+            open={!!trackingOrderId}
+            onClose={() => setTrackingOrderId(null)}
+          />
+        </Suspense>
       )}
-      <LocationPickerModal
-        open={profilePickerOpen}
-        onClose={() => { setProfilePickerOpen(false); setProfileLocationCandidate(null); }}
-        initialLat={profileLocationCandidate?.latitude ?? addressForm.latitude}
-        initialLng={profileLocationCandidate?.longitude ?? addressForm.longitude}
-        initialCity={addressForm.city}
-        accuracy={profileLocationCandidate?.accuracy}
-        onConfirmLocation={(loc) => {
-          setAddressForm((prev) => ({
-            ...prev,
-            city: loc.city || prev.city,
-            country: loc.country || prev.country || 'India',
-            address: prev.address ? `${prev.address}, ${loc.street}` : (loc.street || prev.address),
-            latitude: loc.latitude,
-            longitude: loc.longitude,
-          }));
-          if (loc.postcode) {
-            handleProfilePostcodeChange(loc.postcode);
-          }
-        }}
-      />
+      {profilePickerOpen && (
+        <Suspense fallback={null}>
+          <LocationPickerModal
+            open={profilePickerOpen}
+            onClose={() => { setProfilePickerOpen(false); setProfileLocationCandidate(null); }}
+            initialLat={profileLocationCandidate?.latitude ?? addressForm.latitude}
+            initialLng={profileLocationCandidate?.longitude ?? addressForm.longitude}
+            initialCity={addressForm.city}
+            accuracy={profileLocationCandidate?.accuracy}
+            onConfirmLocation={(loc) => {
+              setAddressForm((prev) => ({
+                ...prev,
+                city: loc.city || prev.city,
+                country: loc.country || prev.country || 'India',
+                address: prev.address ? `${prev.address}, ${loc.street}` : (loc.street || prev.address),
+                latitude: loc.latitude,
+                longitude: loc.longitude,
+              }));
+              if (loc.postcode) {
+                handleProfilePostcodeChange(loc.postcode);
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </Container>
   );
 }

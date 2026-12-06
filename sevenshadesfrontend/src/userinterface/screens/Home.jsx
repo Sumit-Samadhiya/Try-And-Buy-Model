@@ -12,9 +12,54 @@ import MainCategoryComponent from "../components/MainCategoryComponent";
 import HowItWorksSection from "../components/HowItWorksSection";
 import HomeFaqSection from "../components/HomeFaqSection";
 import { useNavigate } from "react-router-dom";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
+
+const HOME_BOOT_CACHE_KEY = 'dd_home_boot_v1';
+const HOME_BOOT_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const parseBanners = (rows = []) => {
+    const allImages = [];
+    rows.forEach(banner => {
+        if (banner.icon) {
+            banner.icon.split(',').filter(img => img.trim()).forEach(iconImg => {
+                allImages.push({
+                    id: banner.id,
+                    bannerdescription: banner.bannerdescription || '',
+                    image: iconImg.trim(),
+                });
+            });
+        }
+    });
+    return allImages;
+};
+
+const readCachedBootstrap = () => {
+    const inMemory = queryClient?.getQueryData?.(['catalog', 'user_home_bootstrap', null]);
+    if (inMemory?.status && Array.isArray(inMemory.maincategories)) return inMemory;
+    try {
+        const raw = typeof window !== 'undefined' ? window.sessionStorage?.getItem(HOME_BOOT_CACHE_KEY) : null;
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && (Date.now() - Number(parsed.ts || 0)) < HOME_BOOT_CACHE_TTL_MS && parsed.data?.status && Array.isArray(parsed.data.maincategories)) {
+            return parsed.data;
+        }
+    } catch {
+        // Ignore private browsing / quota issues
+    }
+    return null;
+};
+
+const writeCachedBootstrap = (boot) => {
+    try {
+        if (typeof window !== 'undefined' && boot?.status && Array.isArray(boot.maincategories)) {
+            window.sessionStorage?.setItem(HOME_BOOT_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: boot }));
+        }
+    } catch {
+        // Ignore storage quota issues
+    }
+};
 
 const uniqueProducts = (items = []) => {
     const byListing = new Map();
@@ -29,34 +74,25 @@ export default function Home(props) {
     const navigate = useNavigate();
     const theme = useTheme();
     const sm_matches = useMediaQuery(theme.breakpoints.down('sm'));
-    const [listBanner, setListBanner] = useState([]);
+    const initialBoot = useMemo(() => readCachedBootstrap(), []);
+    const [listBanner, setListBanner] = useState(() => initialBoot ? parseBanners(initialBoot.banners || []) : []);
     useEffect(() => { warmBackend(); }, []);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(() => !initialBoot);
     const [loadError, setLoadError] = useState(false);
     const [reload, setReload] = useState(0);
-    const [listSubCategory, setSubCategoryList] = useState([]);
-    const [exploreCategories, setExploreCategories] = useState([]);
-    const [listMainCategory, setMainCategoryList] = useState([]);
-    const [menProducts, setMenProducts] = useState([]);
-    const [womenProducts, setWomenProducts] = useState([]);
-    const [menCategory, setMenCategory] = useState(null);
-    const [womenCategory, setWomenCategory] = useState(null);
-    const [budgetDeals, setBudgetDeals] = useState(null);
+    const [listSubCategory, setSubCategoryList] = useState(() => initialBoot?.subcategories || []);
+    const [exploreCategories, setExploreCategories] = useState(() => (
+        initialBoot ? (Array.isArray(initialBoot.explore_categories) ? initialBoot.explore_categories : (initialBoot.subcategories || [])) : []
+    ));
+    const [listMainCategory, setMainCategoryList] = useState(() => initialBoot?.maincategories || []);
+    const [menProducts, setMenProducts] = useState(() => initialBoot ? uniqueProducts(initialBoot.men_products || []) : []);
+    const [womenProducts, setWomenProducts] = useState(() => initialBoot ? uniqueProducts(initialBoot.women_products || []) : []);
+    const [menCategory, setMenCategory] = useState(() => initialBoot?.maincategories?.find(c => (c.maincategoryname || '').toLowerCase() === 'men') || null);
+    const [womenCategory, setWomenCategory] = useState(() => initialBoot?.maincategories?.find(c => (c.maincategoryname || '').toLowerCase() === 'women') || null);
+    const [budgetDeals, setBudgetDeals] = useState(() => Array.isArray(initialBoot?.budget_deals) ? initialBoot.budget_deals : null);
 
     const applyBanners = useCallback((rows = []) => {
-        const allImages = [];
-        rows.forEach(banner => {
-            if (banner.icon) {
-                banner.icon.split(',').filter(img => img.trim()).forEach(iconImg => {
-                    allImages.push({
-                        id: banner.id,
-                        bannerdescription: banner.bannerdescription || '',
-                        image: iconImg.trim(),
-                    });
-                });
-            }
-        });
-        setListBanner(allImages);
+        setListBanner(parseBanners(rows));
     }, []);
 
     const fetchAllBanners = useCallback(async () => {
@@ -126,6 +162,7 @@ export default function Home(props) {
             setMenProducts(uniqueProducts(boot.men_products || []));
             setWomenProducts(uniqueProducts(boot.women_products || []));
             if (Array.isArray(boot.budget_deals)) setBudgetDeals(boot.budget_deals);
+            writeCachedBootstrap(boot);
             return;
         }
         await Promise.all([fetchAllBanners(), fetchAllSubCategoryList(), fetchAllMainCategoryList()]);
@@ -193,13 +230,16 @@ export default function Home(props) {
     };
 
     useEffect(() => {
-        setLoading(true); setLoadError(false);
+        if (!initialBoot || reload > 0) {
+            setLoading(true);
+        }
+        setLoadError(false);
         loadHomeData().finally(() => setLoading(false));
-    }, [loadHomeData, reload]);
+    }, [loadHomeData, reload, initialBoot]);
 
     return (
         <div style={{ position: 'relative', width: '100%', maxWidth: '100%', overflowX: 'clip', backgroundColor: '#f8fafc', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-            <CurtainIntro ready={!loading} minDuration={350} maxDuration={1800} />
+            <CurtainIntro ready={!loading} minDuration={initialBoot ? 0 : 120} maxDuration={900} />
             <Header />
             {loading ? (
                 <main style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', flexGrow: 1 }}>

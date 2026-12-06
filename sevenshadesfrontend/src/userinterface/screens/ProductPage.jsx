@@ -1,5 +1,6 @@
 import { collectionUrl, collectionFromSearch } from '../../services/collectionUrl';
 import { catalogData } from "../../services/FetchDjangoApiServices";
+import { queryClient } from "../../services/queryClient";
 import useWishlist from '../../services/useWishlist';
 import Header from "../components/Header";
 import CatalogSkeleton from "../components/CatalogSkeleton";
@@ -26,10 +27,27 @@ const discountPercentOf = (item) => {
 export default function ProductPage(props) {
     const location = useLocation();
     const navigate = useNavigate();
-    const [productList, setProductList] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const selection = React.useMemo(() => collectionFromSearch(location.search) || location.state || {}, [location.search, location.state]);
+    const products = selection.products;
+    const pageView = selection.pageView;
+    const maxPrice = selection.maxPrice;
+    const dealTitle = selection.dealTitle;
+
+    const initialCacheUrl = React.useMemo(() => {
+        if (!selection.searchQuery && (!pageView || ['MainCategoryComponent', 'SubCategoryComponent', 'BrandComponent'].includes(pageView))) {
+            const params = new URLSearchParams({ page: '1', page_size: '12' });
+            const field = { MainCategoryComponent: 'maincategoryid', SubCategoryComponent: 'subcategoryid', BrandComponent: 'brandid' }[pageView];
+            if (field && products?.id) params.set(field, products.id);
+            return `user_product_list?${params}`;
+        }
+        return null;
+    }, [selection.searchQuery, pageView, products]);
+
+    const cachedFirstPage = initialCacheUrl ? queryClient?.getQueryData?.(['catalog', initialCacheUrl, null]) : null;
+    const [productList, setProductList] = useState(() => (cachedFirstPage?.status && Array.isArray(cachedFirstPage.data) ? cachedFirstPage.data : []));
+    const [loading, setLoading] = useState(() => !(cachedFirstPage?.status && Array.isArray(cachedFirstPage.data)));
     const [error, setError] = useState('');
-    const [nextPage, setNextPage] = useState(null);
+    const [nextPage, setNextPage] = useState(() => cachedFirstPage?.next_page || null);
     const [loadingMore, setLoadingMore] = useState(false);
     const [sortBy, setSortBy] = useState('relevance');
     const [inStockOnly, setInStockOnly] = useState(false);
@@ -43,12 +61,6 @@ export default function ProductPage(props) {
     useEffect(() => {
         if (!location.search && location.state?.pageView) navigate(collectionUrl(location.state), { replace: true });
     }, [location.search, location.state, navigate]);
-
-    const selection = React.useMemo(() => collectionFromSearch(location.search) || location.state || {}, [location.search, location.state]);
-    const products = selection.products;
-    const pageView = selection.pageView;
-    const maxPrice = selection.maxPrice;
-    const dealTitle = selection.dealTitle;
 
     const getTitle = () => {
         if (dealTitle) return dealTitle;
@@ -67,7 +79,12 @@ export default function ProductPage(props) {
         if (!append) page = 1;
 
 
-        if (append) setLoadingMore(true); else { setLoading(true); setNextPage(null); }
+        if (append) setLoadingMore(true);
+        else {
+            const cacheHit = initialCacheUrl ? queryClient?.getQueryData?.(['catalog', initialCacheUrl, null]) : null;
+            if (!cacheHit?.status) setLoading(true);
+            setNextPage(cacheHit?.next_page || null);
+        }
         setError('');
         try {
         const checked = result => { if (!result?.status) throw new Error(result?.message || 'Unable to load products.'); return result; };
@@ -100,15 +117,15 @@ export default function ProductPage(props) {
         } else if (pageView === "BudgetBazaarComponent") {
             const dealId = selection.dealId || location.state?.dealId;
             if (dealId) {
-                const res = await getData(`user_budget_bazaar_products?deal_id=${dealId}`);
+                const res = await catalogData(`user_budget_bazaar_products?deal_id=${dealId}`);
                 setProductList(res?.data || []);
             } else {
                 let items = [];
                 if (products?.maincategoryid) {
-                    const res = await postData('user_products_maincategory', { maincategoryid: products.maincategoryid });
+                    const res = await catalogData('user_products_maincategory', { maincategoryid: products.maincategoryid });
                     items = res?.data || [];
                 } else {
-                    const result = await getData('user_product_list');
+                    const result = await catalogData('user_product_list');
                     items = result.data || [];
                 }
                 if (products?.id) {
@@ -124,7 +141,7 @@ export default function ProductPage(props) {
             }
         } else if (pageView === "SearchComponent" || selection.searchQuery) {
             const q = selection.searchQuery || '';
-            const res = await postData('user_search_products', { q });
+            const res = await catalogData('user_search_products', { q });
             const items = (res?.data || []).filter((item) => item.type === 'product');
             setProductList(items);
         } else {

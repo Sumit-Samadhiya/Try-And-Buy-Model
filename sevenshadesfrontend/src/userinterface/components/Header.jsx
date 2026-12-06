@@ -1,7 +1,7 @@
 import BrandLogo from './BrandLogo';
 import imageUrl from '../../services/imageUrl';
 import * as React from 'react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
@@ -15,11 +15,11 @@ import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import SearchBarComponent from './SearchBarComponent';
-import MobileSearchOverlay from './MobileSearchOverlay';
 import { useTheme } from '@mui/material/styles';
 import UseMediaQuery from '@mui/material/useMediaQuery';
-import DrawerComponent from './DrawerComponent';
 import { catalogData, postData, getData } from '../../services/FetchDjangoApiServices';
+const DrawerComponent = lazy(() => import('./DrawerComponent'));
+const MobileSearchOverlay = lazy(() => import('./MobileSearchOverlay'));
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 
@@ -66,7 +66,7 @@ export default function Header() {
     };
 
     const getBrandsByCategory = async (sid) => {
-        const productsBySub = await getData(`user_product_list?subcategoryid=${sid}&page=1&page_size=24`);
+        const productsBySub = await fetchCatalog(`user_product_list?subcategoryid=${sid}&page=1&page_size=24`);
         const filteredProducts = productsBySub?.data || [];
         const uniqueBrand = {};
         filteredProducts.forEach((item) => {
@@ -366,7 +366,11 @@ export default function Header() {
                                 borderRadius: '8px',
                                 transition: 'background-color 0.15s ease',
                             }}
-                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
+                            onMouseEnter={(e) => {
+                                e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)';
+                                if (userData?.fname) import('../screens/ProfilePage').catch(() => {});
+                                else import('../screens/SignInDisplay').catch(() => {});
+                            }}
                             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                         >
                             <PersonOutlineIcon style={{ fontSize: 24, color: '#ffffff' }} />
@@ -387,7 +391,10 @@ export default function Header() {
                                 borderRadius: '8px',
                                 transition: 'background-color 0.15s ease',
                             }}
-                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
+                            onMouseEnter={(e) => {
+                                e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)';
+                                import('../screens/MyBagDisplay').catch(() => {});
+                            }}
                             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                         >
                             <Badge
@@ -412,8 +419,16 @@ export default function Header() {
                 </Toolbar>
             </AppBar>
 
-            <MobileSearchOverlay open={mobileSearchOpen} onClose={() => setMobileSearchOpen(false)} />
-            <DrawerComponent open={open} setOpen={setOpen} />
+            {mobileSearchOpen && (
+                <Suspense fallback={null}>
+                    <MobileSearchOverlay open={mobileSearchOpen} onClose={() => setMobileSearchOpen(false)} />
+                </Suspense>
+            )}
+            {open && (
+                <Suspense fallback={null}>
+                    <DrawerComponent open={open} setOpen={setOpen} />
+                </Suspense>
+            )}
         </Box>
     );
 }

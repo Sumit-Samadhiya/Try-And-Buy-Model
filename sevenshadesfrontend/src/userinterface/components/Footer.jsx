@@ -4,7 +4,6 @@ import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { serverURL } from "../../services/FetchDjangoApiServices";
 import Icons from "./Icons";
 
 export default function Footer() {
@@ -130,7 +129,12 @@ export default function Footer() {
                             </h3>
                             <div style={{ fontSize: sm ? "12px" : "14px", color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: 6, marginBottom: sm ? 4 : 8 }}>
                                 <span>Prime India Hubs</span>
-                                <img src={`${serverURL}/static/india.png`} style={{ width: 16, height: 16 }} alt="India flag" />
+                                <svg width="18" height="12" viewBox="0 0 18 12" role="img" aria-label="India flag" style={{ borderRadius: 2, flexShrink: 0 }}>
+                                    <rect width="18" height="4" y="0" fill="#FF9933" />
+                                    <rect width="18" height="4" y="4" fill="#FFFFFF" />
+                                    <rect width="18" height="4" y="8" fill="#138808" />
+                                    <circle cx="9" cy="6" r="1.4" fill="none" stroke="#000080" strokeWidth="0.6" />
+                                </svg>
                             </div>
                             <p style={{ fontSize: sm ? "11px" : "12px", color: "#a7f3d0", lineHeight: 1.45, margin: 0 }}>
                                 Delivering verified trials to residential apartments &amp; gated societies.
