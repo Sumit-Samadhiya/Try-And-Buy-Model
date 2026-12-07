@@ -54,7 +54,16 @@ export default function UserAddressForm() {
   const submittingRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const notify = (text, tone = 'error') => { setFeedback(text); drapeyFeedback(text, tone); };
+  const [feedbackTone, setFeedbackTone] = useState('info');
+  const [checkoutError, setCheckoutError] = useState('');
+  const checkoutErrorRef = useRef(null);
+  const notify = (text, tone = 'error') => { setFeedback(text); setFeedbackTone(tone); drapeyFeedback(text, tone); };
+  const notifyCheckoutError = (text) => {
+    setCheckoutError(text);
+    setFeedback('');
+    drapeyFeedback(text, 'error');
+    setTimeout(() => checkoutErrorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 40);
+  };
   const [country, setCountry] = useState('India');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
@@ -335,23 +344,24 @@ export default function UserAddressForm() {
 
   const handlePlaceOrder = () => {
     if (submittingRef.current) return;
+    setCheckoutError('');
     if (deliveryMode === 'standard' && !resolvedDeliverySlot) {
-      notify('No delivery window remains for Today. Please choose Tomorrow or Next Day.');
+      notifyCheckoutError('No delivery window remains for Today. Please choose Tomorrow or Next Day.');
       return;
     }
     if (!billingItems.length || billingItems.some(item => !item.size)) {
-      notify("Please return to your bag and select a size for each product.");
+      notifyCheckoutError("Please return to your bag and select a size for each product.");
       return;
     }
     const selectedAddress = selectedAddressIndex >= 0 ? addressList[selectedAddressIndex] : null;
 
     if (!selectedAddress) {
-      notify('Please select a saved address or add a new address first.');
+      notifyCheckoutError('Please select a saved address or add a new address first.');
       return;
     }
 
     if (selectedAddress.address_type === 'Hostel/Commercial') {
-      notify('⚠️ Try & Buy Service is restricted at Hostel & Restricted Commercial locations (trial room access constraint). Please select a Residential or Gated Society address.');
+      notifyCheckoutError('⚠️ Try & Buy Service is restricted at Hostel & Restricted Commercial locations (trial room access constraint). Please select a Residential or Gated Society address.');
       return;
     }
 
@@ -401,10 +411,10 @@ export default function UserAddressForm() {
           },
         });
       } else {
-        notify(result?.message || 'Unable to place try order right now.');
+        notifyCheckoutError(result?.message || 'Unable to place try order right now.');
       }
       } catch (error) {
-        notify('Unable to confirm the order. Please check your orders before retrying.');
+        notifyCheckoutError('Unable to confirm the order. Please check your orders before retrying.');
       } finally {
         submittingRef.current = false;
         setSubmitting(false);
@@ -418,7 +428,7 @@ export default function UserAddressForm() {
     <ThemeProvider theme={defaultTheme}>
       <Container component="main" maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
         <CssBaseline />
-        {feedback && <Alert severity="info" role="status" sx={{ my: 2 }}>{feedback}</Alert>}
+        {feedback && <Alert severity={feedbackTone === 'error' ? 'error' : feedbackTone === 'warning' ? 'warning' : feedbackTone === 'success' ? 'success' : 'info'} role={feedbackTone === 'error' ? 'alert' : 'status'} sx={{ my: 2 }}>{feedback}</Alert>}
         {!billingItems.length && (
           <Alert
             severity="warning"
@@ -953,6 +963,18 @@ export default function UserAddressForm() {
                   </Typography>
                 )}
               </Paper>
+
+              {checkoutError && (
+                <Alert
+                  ref={checkoutErrorRef}
+                  severity="error"
+                  role="alert"
+                  onClose={() => setCheckoutError('')}
+                  sx={{ mb: 2, fontWeight: 600, borderRadius: 2 }}
+                >
+                  {checkoutError}
+                </Alert>
+              )}
 
               <Button
                 type="button"

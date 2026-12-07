@@ -25,7 +25,18 @@ export function collectionFromSearch(search) {
       products: {},
     };
   }
-  if (!query.has('view')) return null;
+  if (!query.has('view')) {
+    const gender = (query.get('gender') || '').trim();
+    const title = (query.get('title') || '').trim();
+    const inferred = gender || (/^(men|women)$/i.test(title) ? title : '');
+    if (!inferred) return null;
+    return {
+      pageView: 'MainCategoryComponent',
+      products: {},
+      dealTitle: inferred,
+      gender: inferred,
+    };
+  }
   const result = {
     pageView: query.get('view'),
     products: { id: Number(query.get('id')) || undefined, maincategoryid: Number(query.get('category')) || undefined },

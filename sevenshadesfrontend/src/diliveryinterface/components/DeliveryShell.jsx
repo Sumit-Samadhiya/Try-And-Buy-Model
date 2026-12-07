@@ -12,15 +12,61 @@ import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid';
 import MenuIcon from '@mui/icons-material/Menu';
 import { useState } from 'react';
-import { useTheme } from '@mui/material/styles';
+import { createTheme, ThemeProvider, useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useNavigate } from 'react-router-dom';
 import { clearDeliveryLogin, getDeliveryLogin } from '../data/deliverySessionStore';
 
+const deliveryDarkTheme = createTheme({
+  palette: {
+    mode: 'dark',
+    primary: { main: '#10b981', contrastText: '#ffffff' },
+    success: { main: '#059669', contrastText: '#ffffff' },
+    warning: { main: '#f59e0b', contrastText: '#0f172a' },
+    error: { main: '#ef4444', contrastText: '#ffffff' },
+    background: { default: '#020617', paper: '#0f172a' },
+    text: {
+      primary: '#f8fafc',
+      secondary: '#cbd5e1',
+      disabled: 'rgba(226, 232, 240, 0.78)',
+    },
+    action: {
+      disabled: 'rgba(226, 232, 240, 0.78)',
+      disabledBackground: 'rgba(51, 65, 85, 0.78)',
+    },
+  },
+  components: {
+    MuiButton: {
+      styleOverrides: {
+        root: {
+          fontWeight: 700,
+          '&.Mui-disabled': {
+            color: 'rgba(226, 232, 240, 0.78)',
+            opacity: 1,
+          },
+        },
+        contained: {
+          color: '#ffffff',
+          '&.Mui-disabled': {
+            color: 'rgba(226, 232, 240, 0.82)',
+            backgroundColor: 'rgba(51, 65, 85, 0.85)',
+          },
+        },
+        outlined: {
+          '&.Mui-disabled': {
+            color: 'rgba(226, 232, 240, 0.72)',
+            borderColor: 'rgba(148, 163, 184, 0.35)',
+          },
+        },
+      },
+    },
+  },
+});
+
 export default function DeliveryShell({ title, subtitle, activePage, children }) {
   const navigate = useNavigate();
   const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const loginData = getDeliveryLogin();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -121,14 +167,15 @@ export default function DeliveryShell({ title, subtitle, activePage, children })
   );
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        background: 'radial-gradient(circle at 15% 15%, #0f172a 0%, #020617 95%)',
-        py: 3,
-        color: '#f8fafc',
-      }}
-    >
+    <ThemeProvider theme={deliveryDarkTheme}>
+      <Box
+        sx={{
+          minHeight: '100vh',
+          background: 'radial-gradient(circle at 15% 15%, #0f172a 0%, #020617 95%)',
+          py: 3,
+          color: '#f8fafc',
+        }}
+      >
       <Container maxWidth="lg">
         {isMobile && (
           <Paper
@@ -210,5 +257,6 @@ export default function DeliveryShell({ title, subtitle, activePage, children })
         </Grid>
       </Container>
     </Box>
+    </ThemeProvider>
   );
 }

@@ -105,7 +105,7 @@ export default function AdminDashboard() {
             <BrandMark size={26} />
           </Box>
           <Box>
-            <Typography variant="h6" fontWeight={900} sx={{ letterSpacing: 0.5, lineHeight: 1.1 }}>
+            <Typography variant="h6" fontWeight={900} sx={{ letterSpacing: 0.5, lineHeight: 1.1, color: '#ffffff' }}>
               Doordrape
             </Typography>
             <Typography variant="caption" sx={{ color: '#6ee7b7', fontWeight: 700, letterSpacing: 1.2 }}>
@@ -199,7 +199,7 @@ export default function AdminDashboard() {
             variant="permanent"
             sx={{
               display: { xs: 'none', md: 'block' },
-              '& .MuiDrawer-paper': { width: 250, border: 0 },
+              '& .MuiDrawer-paper': { width: 250, border: 0, bgcolor: '#022c22', color: '#ffffff' },
             }}
           >
             {sidebar}
@@ -207,7 +207,7 @@ export default function AdminDashboard() {
           <Drawer
             open={open}
             onClose={() => setOpen(false)}
-            sx={{ '& .MuiDrawer-paper': { width: 250, border: 0 } }}
+            sx={{ '& .MuiDrawer-paper': { width: 250, border: 0, bgcolor: '#022c22', color: '#ffffff' } }}
           >
             {sidebar}
           </Drawer>

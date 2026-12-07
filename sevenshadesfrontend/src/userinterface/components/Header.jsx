@@ -18,7 +18,7 @@ import SearchBarComponent from './SearchBarComponent';
 import { useTheme } from '@mui/material/styles';
 import UseMediaQuery from '@mui/material/useMediaQuery';
 import { catalogData, postData, getData } from '../../services/FetchDjangoApiServices';
-const DrawerComponent = lazy(() => import('./DrawerComponent'));
+import DrawerComponent from './DrawerComponent';
 const MobileSearchOverlay = lazy(() => import('./MobileSearchOverlay'));
 import { useSelector } from 'react-redux';
 import { useNavigate, Link } from 'react-router-dom';
@@ -34,8 +34,8 @@ export default function Header() {
     } catch (e) { }
 
     const navigate = useNavigate();
-    const md_matches = UseMediaQuery(theme.breakpoints.down('md'));
-    const sm_matches = UseMediaQuery(theme.breakpoints.down('sm'));
+    const md_matches = UseMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
+    const sm_matches = UseMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
     const [open, setOpen] = useState(false);
     const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
     const [subCategoryList, setSubCategoryList] = useState([]);
@@ -207,7 +207,7 @@ export default function Header() {
     };
 
     return (
-        <Box sx={{ flexGrow: 1, position: 'sticky', top: 0, zIndex: 100 }}>
+        <Box sx={{ flexGrow: 1, position: 'sticky', top: 0, zIndex: 1100 }}>
             {/* Primary Luxury Emerald Header (matching user profile) */}
             <AppBar
                 elevation={0}
@@ -422,11 +422,7 @@ export default function Header() {
                     <MobileSearchOverlay open={mobileSearchOpen} onClose={() => setMobileSearchOpen(false)} />
                 </Suspense>
             )}
-            {open && (
-                <Suspense fallback={null}>
-                    <DrawerComponent open={open} setOpen={setOpen} />
-                </Suspense>
-            )}
+            {open && <DrawerComponent open={open} setOpen={setOpen} />}
         </Box>
     );
 }

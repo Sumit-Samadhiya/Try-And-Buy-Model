@@ -177,6 +177,7 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
     update();
     window.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     if (bubble.current) resize?.observe(bubble.current);
     const main = document.querySelector('main');
@@ -186,6 +187,7 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
       resize?.disconnect();
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
     };
   }, [routeKey, greetingMessage, rageState, specialAction]);
 

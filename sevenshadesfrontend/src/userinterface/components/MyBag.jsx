@@ -1,5 +1,5 @@
 import { drapeyFeedback } from '../../services/drapeyFeedback';
-import imageUrl from '../../services/imageUrl';
+import { responsiveImage } from '../../services/imageUrl';
 import { trackAddToCart, trackRemoveFromCart, trackCheckoutStep } from '../../services/analytics';
 import { postData } from "../../services/FetchDjangoApiServices";
 import { Alert, Button } from "@mui/material";
@@ -99,13 +99,17 @@ export default function MyBag(props) {
     };
 
     const renderProducts = () => {
-        return items.map((item) => (
+        return items.map((item) => {
+            const photoSource = item.selectedImage || item.icon?.split(',')[0]?.trim() || item?.productid?.icon || '';
+            return (
             <div key={item.id} className="product-card">
                 <img
-                    src={imageUrl(item.selectedImage || item.icon?.split(',')[0]?.trim() || item?.productid?.icon || '')}
-                    alt={item?.productname || "Trial product item"}
+                    width={110}
+                    height={147}
+                    {...responsiveImage(photoSource, '140px', false, [320, 480])}
+                    alt={item?.productid?.productname || item?.productname || "Trial product item"}
                     className="product-image"
-                    loading="lazy"
+                    loading="eager"
                     decoding="async"
                 />
                 <div className="product-details">
@@ -137,7 +141,8 @@ export default function MyBag(props) {
                     </div>
                 </div>
             </div>
-        ));
+            );
+        });
     };
 
     const summaryPanel = () => {

@@ -116,6 +116,10 @@ export default function ProfilePage() {
   const dispatch = useDispatch();
 
   const [tabValue, setTabValue] = useState(0);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [addressesLoading, setAddressesLoading] = useState(true);
+  const [ordersSyncError, setOrdersSyncError] = useState('');
+  const [addressesSyncError, setAddressesSyncError] = useState('');
 
   const [addressList, setAddressList] = useState([]);
   const [addressForm, setAddressForm] = useState({ country: 'India', address: '', city: '', postcode: '', address_type: 'Residential' });
@@ -522,39 +526,67 @@ export default function ProfilePage() {
   }, !!userData?.mobileno);
 
   const fetchUserAddress = useCallback(async () => {
-    if (!userData?.mobileno) return;
-    const result = await postData('fetch_user_address', { mobile: userData.mobileno });
+    if (!userData?.mobileno) {
+      setAddressesLoading(false);
+      return;
+    }
+    setAddressesLoading(true);
+    setAddressesSyncError('');
+    let result = await postData('fetch_user_address', { mobile: userData.mobileno });
+    if (!result?.status) {
+      await new Promise((r) => setTimeout(r, 350));
+      result = await postData('fetch_user_address', { mobile: userData.mobileno });
+    }
     if (result && result.status) {
       setAddressList(result.data || []);
+      setAddressesSyncError('');
     } else {
-      setAddressList([]);
+      setAddressesSyncError(result?.message || 'Unable to load saved addresses right now.');
     }
+    setAddressesLoading(false);
   }, [userData?.mobileno]);
 
   useEffect(() => {
     fetchUserAddress();
   }, [fetchUserAddress]);
 
+  const fetchOrderLifecycle = useCallback(async (isPoll = false) => {
+    if (!userData?.mobileno) {
+      setOrdersLoading(false);
+      return;
+    }
+    if (!isPoll) {
+      setOrdersLoading(true);
+      setOrdersSyncError('');
+    }
+    const [support, initialResult] = await Promise.all([
+      getData('customer_tickets'),
+      postData('user_order_lifecycle_list', { mobileno: userData.mobileno }),
+    ]);
+    if (support && support.status) setTickets(support.data || []);
+    let result = initialResult;
+    if (!result?.status && !isPoll) {
+      await new Promise((r) => setTimeout(r, 350));
+      result = await postData('user_order_lifecycle_list', { mobileno: userData.mobileno });
+    }
+    if (result?.status) {
+      const cleanOrders = filterDeleted(result.data);
+      setOrderHistory(cleanOrders);
+      syncOrderTransitions(cleanOrders);
+      if (result.wallet) {
+        setWalletBalance(result.wallet.balance || 0);
+      }
+      setOrdersSyncError('');
+    } else if (!isPoll) {
+      setOrdersSyncError(result?.message || 'Unable to sync order history right now.');
+    }
+    setOrdersLoading(false);
+  }, [userData?.mobileno, syncOrderTransitions]);
+
   useEffect(() => {
     if (!userData?.mobileno) return;
-    const fetchOrderLifecycle = async () => {
-      const support = await getData('customer_tickets');
-      if (support && support.status) setTickets(support.data || []);
-      const result = await postData('user_order_lifecycle_list', { mobileno: userData.mobileno });
-      if (result?.status) {
-        const cleanOrders = filterDeleted(result.data);
-        setOrderHistory(cleanOrders);
-        syncOrderTransitions(cleanOrders);
-        if (result.wallet) {
-          setWalletBalance(result.wallet.balance || 0);
-        }
-      } else {
-        setOrderHistory([]);
-      }
-    };
-
-    fetchOrderLifecycle();
-    const interval = setInterval(fetchOrderLifecycle, 10000); // 10-second polling fallback
+    fetchOrderLifecycle(false);
+    const interval = setInterval(() => fetchOrderLifecycle(true), 10000); // 10-second polling fallback
 
     try {
       const storedReviews = JSON.parse(localStorage.getItem(reviewKey) || '[]');
@@ -565,7 +597,7 @@ export default function ProfilePage() {
     }
 
     return () => clearInterval(interval);
-  }, [userData?.mobileno, reviewKey, syncOrderTransitions]);
+  }, [userData?.mobileno, reviewKey, fetchOrderLifecycle]);
 
   const unreadNotifsCount = useMemo(() => {
     return notifications.filter((n) => !n.isRead).length;
@@ -1330,7 +1362,7 @@ export default function ProfilePage() {
                 },
               }}
             >
-              <Tab label={`📦 Orders (${stats.orders})`} />
+              <Tab label={`📦 Orders (${ordersLoading && orderHistory.length === 0 ? '…' : stats.orders})`} />
               <Tab
                 label={
                   <Badge
@@ -1350,7 +1382,7 @@ export default function ProfilePage() {
                   </Badge>
                 }
               />
-              <Tab label={`📍 Addresses (${stats.addresses})`} />
+              <Tab label={`📍 Addresses (${addressesLoading && addressList.length === 0 ? '…' : stats.addresses})`} />
               <Tab label={`⭐ Reviews (${stats.reviews})`} />
               <Tab label={`🎧 Help Center (${stats.tickets})`} />
               <Tab label="⚙️ Account" />
@@ -1367,13 +1399,10 @@ export default function ProfilePage() {
                     <Tooltip title="Sync orders now">
                       <IconButton
                         size="small"
+                        aria-label="Sync orders now"
+                        disabled={ordersLoading}
                         onClick={async () => {
-                          const result = await postData('user_order_lifecycle_list', { mobileno: userData.mobileno });
-                          if (result && result.status) {
-                            const cleanOrders = filterDeleted(result.data);
-                            setOrderHistory(cleanOrders);
-                            syncOrderTransitions(cleanOrders);
-                          }
+                          await Promise.all([fetchOrderLifecycle(false), fetchUserAddress()]);
                         }}
                       >
                         <RefreshIcon fontSize="small" />
@@ -1381,7 +1410,33 @@ export default function ProfilePage() {
                     </Tooltip>
                   </Box>
 
-                  {orderHistory.length === 0 ? (
+                  {ordersSyncError && (
+                    <Alert
+                      severity="error"
+                      action={
+                        <Button
+                          color="inherit"
+                          size="small"
+                          onClick={async () => {
+                            await Promise.all([fetchOrderLifecycle(false), fetchUserAddress()]);
+                          }}
+                        >
+                          Retry
+                        </Button>
+                      }
+                    >
+                      {ordersSyncError}
+                    </Alert>
+                  )}
+
+                  {ordersLoading && orderHistory.length === 0 ? (
+                    <Paper sx={{ p: 4, textAlign: 'center', borderRadius: 2, bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                      <CircularProgress size={28} sx={{ color: '#064e3b', mb: 1 }} />
+                      <Typography variant="body2" sx={{ color: '#475569', fontWeight: 600 }}>
+                        Syncing your Try &amp; Buy orders...
+                      </Typography>
+                    </Paper>
+                  ) : orderHistory.length === 0 ? (
                     <Paper sx={{ p: 4, textAlign: 'center', borderRadius: 2, bgcolor: '#f8fafc', border: '1px dashed #cbd5e1' }}>
                       <ShoppingBagOutlinedIcon sx={{ fontSize: 48, color: '#94a3b8', mb: 1 }} />
                       <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#334155' }}>

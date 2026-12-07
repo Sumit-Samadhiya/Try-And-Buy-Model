@@ -2,7 +2,7 @@ import { Alert, Snackbar, Dialog, DialogTitle, DialogContent, DialogActions, But
 import { drapeyFeedback } from '../../services/drapeyFeedback';
 import { responsiveImage, preloadResponsiveImage } from '../../services/imageUrl';
 import { trackAddToCart, trackRemoveFromCart } from '../../services/analytics';
-import React, { useState, createRef, lazy, Suspense } from 'react';
+import React, { useState, useRef, lazy, Suspense } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Header from './Header';
 import Footer from './Footer';
@@ -44,10 +44,10 @@ export default function ProductDetailsComponent(props) {
     const [index, setIndex] = useState(initialIndex);
     const [activeImgIndex, setActiveImgIndex] = useState(0);
     const theme = useTheme();
-    const sm_matches = useMediaQuery(theme.breakpoints.down('sm'));
+    const sm_matches = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
     const bagItems = useSelector((state) => state.product);
     const totalTryItems = Object.values(bagItems).reduce((total, item) => total + (item.qty > 0 ? 1 : 0), 0);
-    const sldr = createRef(null);
+    const sldr = useRef(null);
 
     React.useEffect(() => {
         setIndex(initialIndex);
@@ -69,8 +69,8 @@ export default function ProductDetailsComponent(props) {
     let product, items;
     try {
         product = props.productList?.[index] || {};
-        items = product?.icon?.split(",").filter(Boolean) || [];
-        if (items.length === 0 && product?.icon) items = [product.icon];
+        items = product?.icon?.split(",").map((s) => s.trim()).filter(Boolean) || [];
+        if (items.length === 0 && product?.icon) items = [String(product.icon).trim()];
     } catch (e) {
         items = [""];
         product = {};
@@ -295,11 +295,11 @@ export default function ProductDetailsComponent(props) {
                 <img
                     width={72}
                     height={90}
-                    {...responsiveImage(item, '96px', false, [320])}
+                    {...responsiveImage(item, '96px', false, [320, 480])}
                     alt=""
                     className="pdp-thumbnail-img"
-                    loading={itemIndex < 4 ? 'eager' : 'lazy'}
-                    decoding="async"
+                    loading="eager"
+                    decoding="sync"
                 />
             </div>
         ));
@@ -314,9 +314,9 @@ export default function ProductDetailsComponent(props) {
                     {...responsiveImage(item, '(max-width: 960px) 92vw, 560px', false, [320, 480, 640])}
                     alt={product.productid?.productname || 'Product'}
                     className="pdp-main-image"
-                    loading={itemIndex === 0 ? 'eager' : 'lazy'}
-                    fetchPriority={itemIndex === 0 ? 'high' : 'low'}
-                    decoding="async"
+                    loading="eager"
+                    fetchPriority={itemIndex === 0 ? 'high' : 'auto'}
+                    decoding="sync"
                 />
             </div>
         ));
@@ -749,7 +749,7 @@ export default function ProductDetailsComponent(props) {
                                     <ArrowBackIosNewIcon fontSize="small" />
                                 </button>
                             )}
-                            <Slider ref={sldr} {...settings}>
+                            <Slider key={product?.id || index} ref={sldr} {...settings}>
                                 {productde()}
                             </Slider>
                             {!sm_matches && items.length > 1 && (

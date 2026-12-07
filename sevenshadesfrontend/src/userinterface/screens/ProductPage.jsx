@@ -111,10 +111,31 @@ export default function ProductPage(props) {
         if (!selection.searchQuery && (!pageView || ['MainCategoryComponent', 'SubCategoryComponent', 'BrandComponent'].includes(pageView))) {
             const params = new URLSearchParams({ page: String(page), page_size: '12' });
             const field = { MainCategoryComponent: 'maincategoryid', SubCategoryComponent: 'subcategoryid', BrandComponent: 'brandid' }[pageView];
-            if (field && products?.id) params.set(field, products.id);
+            let targetMainCatId = field === 'maincategoryid' ? products?.id : undefined;
+            const requestedGender = selection.gender || (!products?.id && pageView === 'MainCategoryComponent' ? dealTitle : '');
+            if (pageView === 'MainCategoryComponent' && !targetMainCatId && requestedGender) {
+                const catsRes = await catalogData('user_maincategory_list');
+                const matchedCat = (catsRes?.data || []).find(
+                    (c) => String(c.maincategoryname || '').trim().toLowerCase() === String(requestedGender).trim().toLowerCase()
+                );
+                if (matchedCat?.id) targetMainCatId = matchedCat.id;
+            }
+            if (field && (targetMainCatId || products?.id)) params.set(field, targetMainCatId || products.id);
             const result = await getData(`user_product_list?${params}`);
             if (version !== requestVersion.current) return;
-            setProductList(old => append ? [...old, ...(result.data || [])] : result.data || []);
+            let nextRows = result.data || [];
+            if (requestedGender && !targetMainCatId) {
+                const needle = String(requestedGender).trim().toLowerCase();
+                nextRows = nextRows.filter((item) => {
+                    const catName = String(item?.maincategoryid?.maincategoryname || item?.maincategoryname || '').trim().toLowerCase();
+                    if (catName) return catName === needle;
+                    const pName = String(item?.productname || '').toLowerCase();
+                    if (needle === 'men') return /\bmen'?s?\b/i.test(pName) && !/\bwomen/i.test(pName);
+                    if (needle === 'women') return /\bwomen'?s?\b/i.test(pName);
+                    return true;
+                });
+            }
+            setProductList(old => append ? [...old, ...nextRows] : nextRows);
             setNextPage(result.next_page || null);
         } else if (!pageView || !products) {
             const result = await getData('user_product_list');
@@ -167,7 +188,7 @@ export default function ProductPage(props) {
 
         } catch (failure) { if (version === requestVersion.current) { setError(failure.message); if (!append) setProductList([]); } }
         finally { if (version === requestVersion.current) { setLoading(false); setLoadingMore(false); } }
-    }, [pageView, products, maxPrice, selection.searchQuery, selection.dealId, location.state]);
+    }, [pageView, products, maxPrice, selection.searchQuery, selection.dealId, selection.gender, dealTitle, location.state]);
 
     useEffect(() => {
         setSortBy('relevance');

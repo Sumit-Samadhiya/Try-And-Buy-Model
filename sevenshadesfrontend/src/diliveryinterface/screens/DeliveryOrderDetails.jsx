@@ -8,6 +8,25 @@ import useOrderEvents from '../../services/useOrderEvents';
 import { remainingTrialSeconds } from '../../services/trialTimer';
 import { startRiderLocationTracking } from '../../services/riderLocationTracker';
 
+const disabledDarkContainedSx = {
+  color: '#ffffff',
+  '&.Mui-disabled': {
+    color: 'rgba(226, 232, 240, 0.85)',
+    bgcolor: 'rgba(51, 65, 85, 0.85)',
+    border: '1px solid rgba(148, 163, 184, 0.45)',
+    opacity: 1,
+  },
+};
+
+const disabledDarkOutlinedSx = {
+  '&.Mui-disabled': {
+    color: 'rgba(226, 232, 240, 0.78)',
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    bgcolor: 'rgba(15, 23, 42, 0.4)',
+    opacity: 1,
+  },
+};
+
 export default function DeliveryOrderDetails({ orderId, embedded = false }) {
   const params = useParams();
   const taskId = orderId || params.taskId;
@@ -16,11 +35,14 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState([]);
   const [message, setMessage] = useState('');
+  const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [now, setNow] = useState(Date.now());
   const dirty = useRef(false);
   const offset = useRef(0);
+  const busyRef = useRef(false);
+  const feedbackRef = useRef(null);
   const load = useCallback(async () => {
     const result = await postData('settlement_detail', { order_id: taskId });
     if (!result.status) { setLoadError(result.message || 'Unable to load the order. Please retry.'); return; }
@@ -56,26 +78,55 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
   }, [stage, taskId]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   const action = async (endpoint, payload) => {
-    setBusy(true); setMessage('');
-    const result = await postData(endpoint, payload);
-    if (!result.status) setMessage(result.message); else { dirty.current = false; setMessage('Saved and synced.'); }
-    await load(); setBusy(false);
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setMessage('');
+    setActionError('');
+    try {
+      const result = await postData(endpoint, payload);
+      if (!result?.status) {
+        setActionError(result?.message || 'Action failed. Please verify and retry.');
+        setTimeout(() => feedbackRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 40);
+      } else {
+        dirty.current = false;
+        setMessage('Saved and synced.');
+      }
+      await load();
+    } catch {
+      setActionError('Unable to reach server. Please verify status and retry.');
+      setTimeout(() => feedbackRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 40);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   };
   const generateBill = async () => {
-    setBusy(true); setMessage('');
-    const result = await postData('submit_final_selection', {
-      order_id: taskId,
-      selected_items: selected.map(id => ({ try_order_item_id: id, qty: 1 }))
-    });
-    if (!result.status) {
-      setMessage(result.message);
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setMessage('');
+    setActionError('');
+    try {
+      const result = await postData('submit_final_selection', {
+        order_id: taskId,
+        selected_items: selected.map(id => ({ try_order_item_id: id, qty: 1 }))
+      });
+      if (!result?.status) {
+        setActionError(result?.message || 'Unable to generate bill right now.');
+        setTimeout(() => feedbackRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 40);
+        return;
+      }
+      dirty.current = false;
+      setMessage('Dynamic bill generated. Awaiting customer in-app approval.');
+      await load();
+    } catch {
+      setActionError('Unable to generate bill right now. Please retry.');
+      setTimeout(() => feedbackRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 40);
+    } finally {
+      busyRef.current = false;
       setBusy(false);
-      return;
     }
-    dirty.current = false;
-    setMessage('Dynamic bill generated. Awaiting customer in-app approval.');
-    await load();
-    setBusy(false);
   };
   const final = data?.final_order;
   const purchasedIds = new Set(final?.finalorderitem_set.map(item => item.try_order_item) || []);
@@ -98,7 +149,10 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
               ← Back to tasks
             </Button>
           )}
-          {message && <Alert severity="info" sx={{ bgcolor: 'rgba(14, 165, 233, 0.15)', color: '#38bdf8', border: '1px solid rgba(14, 165, 233, 0.3)' }}>{message}</Alert>}
+          <Box ref={feedbackRef}>
+            {actionError && <Alert severity="error" role="alert" onClose={() => setActionError('')} sx={{ mb: 1.5, bgcolor: 'rgba(127, 29, 29, 0.9)', color: '#fecaca', border: '1px solid rgba(248, 113, 113, 0.5)' }}>{actionError}</Alert>}
+            {message && <Alert severity="info" onClose={() => setMessage('')} sx={{ bgcolor: 'rgba(14, 165, 233, 0.2)', color: '#bae6fd', border: '1px solid rgba(56, 189, 248, 0.4)' }}>{message}</Alert>}
+          </Box>
           {loadError && <Alert severity="error" action={<Button color="inherit" onClick={load}>Retry</Button>}>{loadError}</Alert>}
           {!data && loadError ? null : !data ? (
             <DoordrapeLoader variant="delivery" dark text="Loading doorstep order…" role="status" />
@@ -127,7 +181,7 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                   disabled={busy}
                   variant="contained"
                   onClick={() => advance('On Route')}
-                  sx={{ py: 1.5, fontWeight: 800, bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' }, borderRadius: 2.5 }}
+                  sx={{ py: 1.5, fontWeight: 800, bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' }, borderRadius: 2.5, ...disabledDarkContainedSx }}
                 >
                   Start Route
                 </Button>
@@ -178,7 +232,7 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                     disabled={busy}
                     variant="contained"
                     onClick={() => advance('Trial In Progress')}
-                    sx={{ py: 1.5, fontWeight: 800, bgcolor: '#059669', '&:hover': { bgcolor: '#047857' }, borderRadius: 2.5 }}
+                    sx={{ py: 1.5, fontWeight: 800, bgcolor: '#059669', '&:hover': { bgcolor: '#047857' }, borderRadius: 2.5, ...disabledDarkContainedSx }}
                   >
                     Arrived at Doorstep — Start 15-Minute Trial
                   </Button>
@@ -206,7 +260,7 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                   disabled={busy}
                   variant="contained"
                   onClick={() => advance('Trial Completed')}
-                  sx={{ py: 1.5, fontWeight: 800, bgcolor: '#059669', '&:hover': { bgcolor: '#047857' }, borderRadius: 2.5 }}
+                  sx={{ py: 1.5, fontWeight: 800, bgcolor: '#059669', '&:hover': { bgcolor: '#047857' }, borderRadius: 2.5, ...disabledDarkContainedSx }}
                 >
                   Trial Completed — Open Customer Selection
                 </Button>
@@ -273,7 +327,12 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                               dirty.current = true;
                               if (!isSelected) setSelected((ids) => [...ids, item.id]);
                             }}
-                            sx={{ fontWeight: 700 }}
+                            sx={{
+                              fontWeight: 700,
+                              color: isSelected ? '#ffffff' : '#6ee7b7',
+                              borderColor: 'rgba(52, 211, 153, 0.55)',
+                              ...(isSelected ? disabledDarkContainedSx : disabledDarkOutlinedSx),
+                            }}
                           >
                             ✓ Purchased
                           </Button>
@@ -286,7 +345,14 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                               dirty.current = true;
                               if (isSelected) setSelected((ids) => ids.filter((id) => id !== item.id));
                             }}
-                            sx={{ fontWeight: 700 }}
+                            sx={{
+                              fontWeight: 700,
+                              color: !isSelected ? '#0f172a' : '#fcd34d',
+                              borderColor: 'rgba(251, 191, 36, 0.55)',
+                              ...(!isSelected
+                                ? { '&.Mui-disabled': { color: 'rgba(226, 232, 240, 0.82)', bgcolor: 'rgba(51, 65, 85, 0.85)', opacity: 1 } }
+                                : disabledDarkOutlinedSx),
+                            }}
                           >
                             ↺ Returned
                           </Button>
@@ -308,6 +374,7 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                       bgcolor: '#059669',
                       '&:hover': { bgcolor: '#047857' },
                       boxShadow: '0 4px 14px rgba(5, 150, 105, 0.4)',
+                      ...disabledDarkContainedSx,
                     }}
                   >
                     Generate Bill & Send for Customer Approval
@@ -353,7 +420,7 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                             payment_status: 'paid',
                           })
                         }
-                        sx={{ py: 1.4, fontWeight: 800, borderRadius: 2.5, bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' } }}
+                        sx={{ py: 1.4, fontWeight: 800, borderRadius: 2.5, bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' }, ...disabledDarkContainedSx }}
                       >
                         {final.payment_mode === 'upi'
                           ? `Confirm ₹${final.final_payable} UPI Payment Received`
@@ -401,7 +468,7 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                   size="large"
                   disabled={busy || !!loadError || pendingReturns.length > 0 || !data.customer_approved || final?.payment_status !== 'paid' || stage !== 'Trial Completed'}
                   onClick={() => advance('Delivered')}
-                  sx={{ py: 1.5, fontWeight: 800, borderRadius: 2.5 }}
+                  sx={{ py: 1.5, fontWeight: 800, borderRadius: 2.5, bgcolor: '#059669', '&:hover': { bgcolor: '#047857' }, ...disabledDarkContainedSx }}
                 >
                   Confirm Delivery (Mark as DELIVERED)
                 </Button>
@@ -418,7 +485,19 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                 </Button>
               )}
 
-              <Button disabled={busy} onClick={load} sx={{ color: '#94a3b8', textTransform: 'none' }}>
+              <Button
+                variant="outlined"
+                disabled={busy}
+                onClick={load}
+                sx={{
+                  color: '#e2e8f0',
+                  borderColor: 'rgba(148, 163, 184, 0.45)',
+                  textTransform: 'none',
+                  fontWeight: 700,
+                  '&:hover': { color: '#ffffff', bgcolor: 'rgba(255, 255, 255, 0.08)', borderColor: '#cbd5e1' },
+                  ...disabledDarkOutlinedSx,
+                }}
+              >
                 Refresh verified status
               </Button>
             </>

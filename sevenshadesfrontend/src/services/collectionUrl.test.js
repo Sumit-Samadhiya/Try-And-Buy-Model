@@ -5,6 +5,7 @@ test('a copied deal URL retains category, subcategory and price filter', () => {
   const url = collectionUrl({ pageView: 'BudgetBazaarComponent', products: { id: 12, maincategoryid: 31 }, maxPrice: 499, dealTitle: 'Shirts & tops' });
   expect(collectionFromSearch(url.split('?')[1])).toEqual({ pageView: 'BudgetBazaarComponent', products: { id: 12, maincategoryid: 31 }, maxPrice: 499, dealTitle: 'Shirts & tops' });
   expect(collectionFromSearch('')).toBeNull();
+  expect(collectionFromSearch('gender=Men')).toEqual({ pageView: 'MainCategoryComponent', products: {}, dealTitle: 'Men', gender: 'Men' });
 });
 
 test('delivery dates and expired slots use India time even across UTC midnight', () => {
