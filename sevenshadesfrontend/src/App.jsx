@@ -52,11 +52,19 @@ function App() {
     clearCachedAccounts(true);
     const clear = () => dispatch({ type: 'CLEAR_USER' });
     window.addEventListener('session-cleared', clear);
-    getData('auth_session').then(result => {
-      if (!active) return;
-      if (result.status && result.role === 'customer') dispatch({ type: 'ADD_USER', payLoad: [result.data.mobileno, result.data] });
-      else if (result.httpStatus === 401) clear();
-    });
+    const loadSession = (attempt = 0) => {
+      getData('auth_session').then(result => {
+        if (!active) return;
+        if (result.status && result.role === 'customer') {
+          dispatch({ type: 'ADD_USER', payLoad: [result.data.mobileno, result.data] });
+        } else if (result.httpStatus === 401) {
+          clear();
+        } else if ((!result.httpStatus || result.httpStatus >= 500) && attempt === 0) {
+          setTimeout(() => { if (active) loadSession(1); }, 1500);
+        }
+      });
+    };
+    loadSession(0);
     return () => { active = false; window.removeEventListener('session-cleared', clear); };
   }, [dispatch]);
 

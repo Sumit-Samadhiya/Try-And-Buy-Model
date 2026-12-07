@@ -20,6 +20,9 @@ const messages = {
 
 export default function DrapeyGuide() {
   const { pathname } = useLocation();
+  if (pathname.startsWith('/admin') || pathname.startsWith('/delivery')) {
+    return null;
+  }
   const home = pathname === '/' || pathname === '/home';
   const message = home
     ? undefined

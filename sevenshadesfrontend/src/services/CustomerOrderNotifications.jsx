@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { Dialog, DialogContent, DialogTitle, Button } from '@mui/material';
+import { Dialog, DialogActions, DialogContent, DialogTitle, Button } from '@mui/material';
 import { postData } from './FetchDjangoApiServices';
 import useOrderEvents from './useOrderEvents';
 import CustomerBill from './CustomerBill';
@@ -18,7 +18,11 @@ export default function CustomerOrderNotifications() {
   }, [mobile]);
   useEffect(() => { seen.current.clear(); setOrderId(null); check(); }, [check]);
   useOrderEvents(check, !!mobile);
-  return <Dialog open={!!orderId && !!mobile} onClose={() => setOrderId(null)} maxWidth="sm" fullWidth>
-    <DialogTitle>Please approve your doorstep selection</DialogTitle><DialogContent>{orderId && <CustomerBill orderId={orderId} />}<Button onClick={() => setOrderId(null)}>Close — review later in Orders</Button></DialogContent>
+  return <Dialog open={!!orderId && !!mobile} onClose={() => setOrderId(null)} maxWidth="sm" fullWidth scroll="paper">
+    <DialogTitle sx={{ fontWeight: 800, pb: 1 }}>Please approve your doorstep selection</DialogTitle>
+    <DialogContent dividers>{orderId && <CustomerBill orderId={orderId} embedded />}</DialogContent>
+    <DialogActions sx={{ px: 3, py: 1.5 }}>
+      <Button variant="outlined" onClick={() => setOrderId(null)}>Close — review later in Orders</Button>
+    </DialogActions>
   </Dialog>;
 }

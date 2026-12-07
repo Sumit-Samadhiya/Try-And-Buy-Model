@@ -44,6 +44,7 @@ const mapAssignmentToTask = (assignment, index) => {
     customerName: tryOrder.mobileno ? `Customer ${tryOrder.mobileno}` : 'Customer',
     customerPhone: tryOrder.mobileno || 'N/A',
     address: `${tryOrder.address_text || ''}, ${tryOrder.city || ''}, ${tryOrder.country || ''} - ${tryOrder.postcode || ''}`,
+    scheduledDate: tryOrder.scheduled_date || '',
     slot: [tryOrder.scheduled_date, tryOrder.delivery_slot].filter(Boolean).join(' · ') || 'Not scheduled',
     trialType: 'Home Trial',
     feeAmount: tryOrder.try_fee || 0,

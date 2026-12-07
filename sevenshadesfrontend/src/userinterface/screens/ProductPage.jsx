@@ -60,6 +60,7 @@ export default function ProductPage(props) {
     const [nextPage, setNextPage] = useState(() => cachedFirstPage?.next_page || null);
     const [loadingMore, setLoadingMore] = useState(false);
     const [sortBy, setSortBy] = useState('relevance');
+    const [selectedGender, setSelectedGender] = useState('');
     const [inStockOnly, setInStockOnly] = useState(false);
     const [maxPriceCap, setMaxPriceCap] = useState(null);
     const [selectedSize, setSelectedSize] = useState('');
@@ -192,6 +193,7 @@ export default function ProductPage(props) {
 
     useEffect(() => {
         setSortBy('relevance');
+        setSelectedGender('');
         setInStockOnly(false);
         setMaxPriceCap(null);
         setSelectedSize('');
@@ -227,9 +229,20 @@ export default function ProductPage(props) {
     }, [productList]);
 
     const visibleProducts = useMemo(() => {
-        const hasActiveFilter = inStockOnly || maxPriceCap !== null || selectedSize || selectedBrand || savedOnly;
+        const hasActiveFilter = selectedGender || inStockOnly || maxPriceCap !== null || selectedSize || selectedBrand || savedOnly;
         const base = hasActiveFilter
             ? productList.filter((item) => {
+                if (selectedGender) {
+                    const catName = String(item?.maincategoryid?.maincategoryname || item?.maincategoryname || '').trim().toLowerCase();
+                    const needle = selectedGender.toLowerCase();
+                    if (catName) {
+                        if (catName !== needle) return false;
+                    } else {
+                        const pName = String(item?.productname || '').toLowerCase();
+                        if (needle === 'men' && (!/\bmen'?s?\b/i.test(pName) || /\bwomen/i.test(pName))) return false;
+                        if (needle === 'women' && !/\bwomen'?s?\b/i.test(pName)) return false;
+                    }
+                }
                 if (inStockOnly && (item.is_available === false || item.variants_count === 0)) return false;
                 if (maxPriceCap !== null) {
                     const price = effectivePriceOf(item);
@@ -255,11 +268,12 @@ export default function ProductPage(props) {
             if (sortBy === 'rating') return Number(b.avg_rating || 0) - Number(a.avg_rating || 0);
             return 0;
         });
-    }, [productList, sortBy, inStockOnly, maxPriceCap, selectedSize, selectedBrand, savedOnly, isWishlisted]);
+    }, [productList, sortBy, selectedGender, inStockOnly, maxPriceCap, selectedSize, selectedBrand, savedOnly, isWishlisted]);
 
-    const hasFilters = sortBy !== 'relevance' || inStockOnly || maxPriceCap !== null || selectedSize || selectedBrand || savedOnly;
+    const hasFilters = sortBy !== 'relevance' || Boolean(selectedGender) || inStockOnly || maxPriceCap !== null || selectedSize || selectedBrand || savedOnly;
     const clearFilters = () => {
         setSortBy('relevance');
+        setSelectedGender('');
         setInStockOnly(false);
         setMaxPriceCap(null);
         setSelectedSize('');
@@ -379,6 +393,28 @@ export default function ProductPage(props) {
 
                         {(!isCompactViewport || showMobileFilters) && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            {!selection.gender && pageView !== 'MainCategoryComponent' && ['Men', 'Women'].map((genderOpt) => {
+                                const active = selectedGender === genderOpt;
+                                return (
+                                    <button
+                                        key={genderOpt}
+                                        type="button"
+                                        onClick={() => setSelectedGender(active ? '' : genderOpt)}
+                                        style={{
+                                            padding: '5px 11px',
+                                            borderRadius: 8,
+                                            border: active ? '1px solid #065f46' : '1px solid #e2e8f0',
+                                            backgroundColor: active ? '#ecfdf5' : '#f8fafc',
+                                            color: active ? '#065f46' : '#334155',
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        {genderOpt}
+                                    </button>
+                                );
+                            })}
                             <button
                                 type="button"
                                 onClick={() => setInStockOnly((v) => !v)}
@@ -508,7 +544,7 @@ export default function ProductPage(props) {
             )}
 
             {/* Product Grid Content */}
-            <main style={{ flexGrow: 1, paddingBottom: 48 }}>
+            <main style={{ flexGrow: 1, paddingBottom: 96 }}>
                 {error ? (<div role="alert" style={{ padding: 32 }}>{error} <button onClick={() => setPageView(nextPage || 1)}>Retry</button></div>) : loading ? (
                     <CatalogSkeleton />
                 ) : (

@@ -273,7 +273,7 @@ export default function Home(props) {
                             <span style={{ fontSize: 20 }}>⚡</span>
                             <div>
                                 <strong style={{ display: 'block', fontSize: sm_matches ? '12px' : '13px', color: '#0f172a' }}>Doorstep Delivery</strong>
-                                <span style={{ fontSize: '11px', color: '#64748b' }}>Check available slots</span>
+                                <span style={{ fontSize: '11px', color: '#64748b' }}>Today, Tomorrow, Next Day</span>
                             </div>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -294,7 +294,7 @@ export default function Home(props) {
                             <span style={{ fontSize: 20 }}>🔄</span>
                             <div>
                                 <strong style={{ display: 'block', fontSize: sm_matches ? '12px' : '13px', color: '#0f172a' }}>Instant Returns</strong>
-                                <span style={{ fontSize: '11px', color: '#64748b' }}>Hand back on the spot</span>
+                                <span style={{ fontSize: '11px', color: '#64748b' }}>Easy doorstep return</span>
                             </div>
                         </div>
                     </div>

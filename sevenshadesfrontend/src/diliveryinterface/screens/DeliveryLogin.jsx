@@ -214,7 +214,7 @@ export default function DeliveryLogin() {
             component={Link}
             to="/home"
             startIcon={<ArrowBackRoundedIcon />}
-            sx={{ color: '#a7f3d0', textTransform: 'none', '&:hover': { color: '#ffffff' } }}
+            sx={{ color: '#a7f3d0', textTransform: 'none', whiteSpace: 'nowrap', flexShrink: 0, '&:hover': { color: '#ffffff' } }}
           >
             Customer Store
           </Button>
@@ -250,7 +250,7 @@ export default function DeliveryLogin() {
               role="status"
             />
           )}
-          <CardContent sx={{ p: { xs: 3, sm: 5 } }}>
+          <CardContent sx={{ p: { xs: 2.5, sm: 5 } }}>
             {/* Header / Brand */}
             <Stack spacing={1} sx={{ textAlign: 'center', mb: 4 }}>
               <Box
@@ -297,7 +297,7 @@ export default function DeliveryLogin() {
                 <TextField
                   fullWidth
                   label="Rider ID or Mobile Number"
-                  placeholder="e.g. RDR-01 or 9876543210"
+                  placeholder="RDR-01 or 10-digit mobile"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   disabled={loading}
@@ -327,7 +327,7 @@ export default function DeliveryLogin() {
                   fullWidth
                   label="Password"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Enter partner password"
+                  placeholder="Partner password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={loading}

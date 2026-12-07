@@ -107,7 +107,7 @@ export default function OrderSuccess() {
             Order ID: {orderId}
           </Typography>
           <Typography variant="body1" sx={{ mt: 1, color: '#475569' }}>
-            Aapka trial request confirm ho gaya hai. Delivery timing confirm karne ke liye jaldi call aayega.
+            Your home trial request is confirmed! Our delivery partner will call shortly to confirm your arrival window.
           </Typography>
 
           <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
@@ -133,7 +133,7 @@ export default function OrderSuccess() {
               }}
               onClick={() => setTrackingOpen(true)}
             >
-              🗺️ Track Live Rider (Free Radar)
+              Track Live Rider
             </Button>
 
             <Button

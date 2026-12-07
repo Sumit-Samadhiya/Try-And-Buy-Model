@@ -565,7 +565,7 @@ export default function DeliveryOps() {
                   <Select labelId="assign-order-label" label="Select Order" value={assignOrderId} onChange={(e) => setAssignOrderId(e.target.value)}>
                     {unassignedOrders.map((order) => (
                       <MenuItem key={order.order_id} value={order.order_id}>
-                        {order.order_id} • {order.mobileno}
+                        {order.order_id} • {order.mobileno}{order.scheduled_date ? ` • Scheduled: ${order.scheduled_date}` : ''}
                       </MenuItem>
                     ))}
                   </Select>
@@ -628,7 +628,6 @@ export default function DeliveryOps() {
                         <Typography variant="body2" sx={{ color: '#6b7280' }}>
                           Assigned: {new Date(row.assigned_at).toLocaleString()}
                           {row?.try_order?.scheduled_date ? ` • Scheduled: ${row.try_order.scheduled_date}` : ''}
-                          {row?.try_order?.delivery_slot ? ` • Slot: ${row.try_order.delivery_slot}` : ''}
                         </Typography>
                       </Box>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>

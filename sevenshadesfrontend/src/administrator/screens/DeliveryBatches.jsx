@@ -48,7 +48,7 @@ export default function DeliveryBatches({ riders, onAssigned }) {
 
   return <Paper sx={{ p: 2, my: 2 }}><Stack spacing={2}>
     <Typography variant="h6">Delivery batches</Typography>
-    <Typography>Assign up to 3 trial bags to an available rider, grouped by postcode, booked slot and date. Plan the route below to review appointment feasibility.</Typography>
+    <Typography>Assign up to 3 trial bags to an available rider, grouped by postcode and scheduled delivery date. Plan the route below to review appointment feasibility.</Typography>
     <TextField select label="Batch rider" value={riderId} onChange={event => setRiderId(event.target.value)}>
       {riders.filter(rider => rider.status === 'Active').map(rider => <MenuItem key={rider.rider_id} value={rider.rider_id}>{rider.name}</MenuItem>)}
     </TextField>

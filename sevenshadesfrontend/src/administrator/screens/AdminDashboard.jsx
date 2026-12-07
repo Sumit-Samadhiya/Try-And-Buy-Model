@@ -247,6 +247,7 @@ export default function AdminDashboard() {
               size="small"
               label="Admin Active"
               sx={{
+                display: { xs: 'none', sm: 'inline-flex' },
                 bgcolor: 'rgba(16, 185, 129, 0.1)',
                 color: '#047857',
                 fontWeight: 700,
@@ -257,6 +258,8 @@ export default function AdminDashboard() {
               variant="outlined"
               size="small"
               sx={{
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
                 borderColor: '#cbd5e1',
                 color: '#475569',
                 '&:hover': { borderColor: '#ef4444', color: '#ef4444', bgcolor: 'rgba(239, 68, 68, 0.05)' },

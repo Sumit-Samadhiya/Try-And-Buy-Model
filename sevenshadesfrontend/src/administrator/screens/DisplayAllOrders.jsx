@@ -122,6 +122,8 @@ export default function DisplayAllOrders() {
         tryStatus: STATUS_MAP[tryOrder.status] || tryOrder.status || 'Try Requested',
         tryItemsCount: tryOrder.total_try_items || 0,
         tryFee: tryOrder.try_fee || 0,
+        scheduledDate: tryOrder.scheduled_date || '-',
+        selectedItemsCount: finalOrder?.selected_items_count || 0,
         address: `${tryOrder.address_text || ''}, ${tryOrder.city || ''}, ${tryOrder.country || ''} ${tryOrder.postcode || ''}`.trim().replace(/^,\s*|,\s*$/g, ''),
         tryItemsSummary: tryItems.map((item) => `${item.product_name} x${item.qty}`).join(', '),
         finalStatus: finalOrder?.status || 'pending_selection',
@@ -191,7 +193,7 @@ export default function DisplayAllOrders() {
           <Stack direction="row" spacing={1} alignItems="center" sx={{ width: { xs: '100%', sm: 'auto' }, justifyContent: 'flex-end' }}>
             {/* View Mode Toggle */}
             <Stack direction="row" sx={{ bgcolor: '#f1f5f9', p: 0.5, borderRadius: 2 }}>
-              <Tooltip title="Card View (Mobile Optimized)">
+              <Tooltip title={isMobile ? '' : 'Card View (Mobile Optimized)'} disableHoverListener={isMobile} disableFocusListener disableTouchListener>
                 <IconButton
                   aria-label="Card View"
                   size="small"
@@ -268,7 +270,7 @@ export default function DisplayAllOrders() {
                 />
               </Grid>
               <Grid item xs={12} sm={6} md={8}>
-                <Box sx={{ display: 'flex', gap: 1, overflowX: 'auto', pb: 0.5 }}>
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', pb: 0.5 }}>
                   {['ALL', 'TRY_REQUESTED', 'ASSIGNED', 'OUT_FOR_TRIAL', 'DELIVERED', 'CANCELLED'].map((statusKey) => {
                     const isSelected = statusFilter === statusKey;
                     const label = statusKey === 'ALL' ? 'All Orders' : STATUS_MAP[statusKey] || statusKey;
@@ -280,6 +282,8 @@ export default function DisplayAllOrders() {
                         clickable
                         onClick={() => setStatusFilter(statusKey)}
                         sx={{
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
                           fontWeight: 700,
                           fontSize: 12,
                           bgcolor: isSelected ? '#064e3b' : '#f1f5f9',
@@ -334,7 +338,9 @@ export default function DisplayAllOrders() {
                               </Typography>
                               <Stack direction="row" alignItems="center" spacing={0.5} sx={{ color: '#64748b', mt: 0.3 }}>
                                 <AccessTimeRoundedIcon sx={{ fontSize: 13 }} />
-                                <Typography variant="caption">{order.createdAt}</Typography>
+                                <Typography variant="caption">
+                                  {order.createdAt}{order.scheduledDate && order.scheduledDate !== '-' ? ` · Scheduled: ${order.scheduledDate}` : ''}
+                                </Typography>
                               </Stack>
                             </Box>
                             <Stack direction="row" spacing={0.8} alignItems="center">
@@ -426,7 +432,7 @@ export default function DisplayAllOrders() {
                                   TRY FEE
                                 </Typography>
                                 <Typography sx={{ fontWeight: 800, fontSize: 13, color: '#064e3b' }}>
-                                  ₹{order.tryFee}
+                                  {order.selectedItemsCount > 0 ? 'Waived (₹0)' : `₹${order.tryFee}`}
                                 </Typography>
                               </Box>
                               <Box>
@@ -538,10 +544,11 @@ export default function DisplayAllOrders() {
                   title: 'Try Fee',
                   render: (rowData) => (
                     <Typography sx={{ fontWeight: 700, color: '#064e3b', fontSize: '0.85rem' }}>
-                      ₹{rowData.tryFee}
+                      {rowData.selectedItemsCount > 0 ? 'Waived (₹0)' : `₹${rowData.tryFee}`}
                     </Typography>
                   ),
                 },
+                { title: 'Scheduled Day', field: 'scheduledDate' },
                 {
                   title: 'Try Items Detail',
                   field: 'tryItemsSummary',

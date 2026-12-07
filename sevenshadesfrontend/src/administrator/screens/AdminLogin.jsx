@@ -25,9 +25,9 @@ import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
 
 function Copyright(props) {
   return (
-    <Typography variant="body2" sx={{ color: '#cbd5e1' }} align="center" {...props}>
+    <Typography variant="body2" sx={{ color: '#e2e8f0' }} align="center" {...props}>
       {'Copyright © '}
-      <Link color="inherit" href="https://doordrape.com/">
+      <Link href="https://doordrape.com/" sx={{ color: '#a7f3d0', fontWeight: 700, textDecorationColor: '#a7f3d0' }}>
         doordrape.com
       </Link>{' '}
       {new Date().getFullYear()}

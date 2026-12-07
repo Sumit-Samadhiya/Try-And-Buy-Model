@@ -65,7 +65,7 @@ export default function MyBag(props) {
         if (normalizedValue >= 1) {
             dispatch({ type: "ADD_PRODUCT", payLoad: [updatedProduct.id, updatedProduct] });
             trackAddToCart(updatedProduct);
-            drapeyFeedback('YAAHOOO! 🎉 Bag updated! Looking sharp! 🛍️', 'add_to_cart');
+            drapeyFeedback('Bag updated! Looking sharp.', 'add_to_cart');
         } else {
             dispatch({ type: "DELETE_PRODUCT", payLoad: [updatedProduct.id] });
             trackRemoveFromCart(updatedProduct);
@@ -114,9 +114,8 @@ export default function MyBag(props) {
                 />
                 <div className="product-details">
                     <div className="product-name">{item?.productid?.productname || item.productname}</div>
-                    <div>Size: {item.selectedSize || item.size || "Please reselect"} · {item.color}</div>
+                    <div>Size: {item.selectedSize || item.size || "Please reselect"} · {item.color || 'Selected'}</div>
                     <div className="product-brand">{item?.brandid?.brandname || 'Doordrape'}</div>
-                    <div className="product-color">Color: {item.color || 'Selected at trial'}</div>
                     <div className="product-price">
                         {item.offerprice > 0 ? (
                             <div>
@@ -136,7 +135,7 @@ export default function MyBag(props) {
                             onChange={(value) => handleChange(value, item)}
                             addLabel="Add to Try Bag"
                             disableIncrement={totalTryItems >= 4}
-                            helperText={totalTryItems >= 4 ? 'Maximum 4 items allowed in Try Cart.' : 'Each style can be selected once in Try Cart.'}
+                            helperText={totalTryItems >= 4 ? 'Maximum 4 items reached in Try Bag.' : '1 piece per style in Try Bag.'}
                         />
                     </div>
                 </div>

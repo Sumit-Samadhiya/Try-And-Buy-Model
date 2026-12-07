@@ -426,7 +426,7 @@ export default function UserAddressForm() {
 
   return (
     <ThemeProvider theme={defaultTheme}>
-      <Container component="main" maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
+      <Container component="main" maxWidth="lg" sx={{ py: { xs: 3, md: 5 }, pb: { xs: 14, md: 12 } }}>
         <CssBaseline />
         {feedback && <Alert severity={feedbackTone === 'error' ? 'error' : feedbackTone === 'warning' ? 'warning' : feedbackTone === 'success' ? 'success' : 'info'} role={feedbackTone === 'error' ? 'alert' : 'status'} sx={{ my: 2 }}>{feedback}</Alert>}
         {!billingItems.length && (
@@ -454,7 +454,7 @@ export default function UserAddressForm() {
                 Hyperlocal Try & Buy Checkout
               </Typography>
               <Typography variant="body2" sx={{ color: '#6b7280' }}>
-                Delivery Address, Mode (Standard vs SOS 90-Min), aur Slot select karke order place karein.
+                Choose delivery address, speed (Standard vs SOS 90-Min), and preferred delivery day.
               </Typography>
             </Box>
           </Stack>
@@ -576,10 +576,10 @@ export default function UserAddressForm() {
                       {editingAddress ? 'Edit Address' : 'Add New Address'}
                     </Typography>
                     <Typography variant="body2" sx={{ color: '#6b7280' }}>
-                      Address details fill karein ya 1-Click Auto-Detect use karein.
+                      Enter delivery address details or use 1-Click Auto-Detect.
                     </Typography>
                   </Box>
-                  <Stack direction="row" spacing={1} sx={{ mt: { xs: 1, sm: 0 } }}>
+                  <Stack direction="row" spacing={1} flexWrap="nowrap" sx={{ mt: { xs: 1, sm: 0 }, flexShrink: 0 }}>
                     <Button
                       size="small"
                       variant="outlined"
@@ -592,6 +592,7 @@ export default function UserAddressForm() {
                         borderRadius: 2,
                         fontWeight: 700,
                         textTransform: 'none',
+                        whiteSpace: 'nowrap',
                         '&:hover': { borderColor: '#0284c7', bgcolor: 'rgba(2, 132, 199, 0.05)' }
                       }}
                     >
@@ -607,6 +608,7 @@ export default function UserAddressForm() {
                         borderRadius: 2,
                         fontWeight: 700,
                         textTransform: 'none',
+                        whiteSpace: 'nowrap',
                         '&:hover': { bgcolor: '#1e293b' }
                       }}
                     >
@@ -655,7 +657,7 @@ export default function UserAddressForm() {
                       ))}
                     </Stack>
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid item xs={12} sm={6}>
                     {/* Automated PIN Code & Address fields */}
                     <TextField
                       fullWidth
@@ -826,7 +828,7 @@ export default function UserAddressForm() {
                         🚚 Standard Try & Buy
                       </Typography>
                       <Typography variant="caption" sx={{ color: '#475569' }}>
-                        Same-Day Batched Slot • ₹0 Upfront ({isFirstOrder ? 'FREE 1st Order' : '₹49 fee only if 0 items kept'})
+                        Scheduled Day Delivery • ₹0 Upfront ({isFirstOrder ? 'FREE 1st Order' : '₹49 fee only if 0 items kept'})
                       </Typography>
                     </Box>
                     <Chip label={isFirstOrder ? 'FREE' : '₹49'} color="primary" size="small" sx={{ fontWeight: 800 }} />

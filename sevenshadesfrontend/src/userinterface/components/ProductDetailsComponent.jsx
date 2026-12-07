@@ -225,7 +225,7 @@ export default function ProductDetailsComponent(props) {
         const payload = { ...product, qty: v, selectedSize: product.size, selectedImage: chosenPhoto };
         if (v >= 1) {
             dispatch({ type: 'ADD_PRODUCT', payLoad: [product.id, payload] });
-            drapeyFeedback('YAAHOOO! 🎉 Zabardast choice! Ye outfit aap par bohot jachega! Bag me add ho gaya! 💃🕺', 'add_to_cart');
+            drapeyFeedback('Added to your Try Bag! Select up to 4 styles to try at home.', 'add_to_cart');
             trackAddToCart(payload);
         } else {
             dispatch({ type: 'DELETE_PRODUCT', payLoad: [product.id] });

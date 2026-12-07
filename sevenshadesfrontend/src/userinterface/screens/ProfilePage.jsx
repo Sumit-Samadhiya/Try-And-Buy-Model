@@ -688,9 +688,9 @@ export default function ProfilePage() {
 
     return (
       <Box sx={{ mt: 1.5, mb: 1 }}>
-        <Grid container spacing={1}>
+        <Grid container spacing={{ xs: 1.25, sm: 1 }}>
           {steps.map((step, idx) => (
-            <Grid item xs={2} key={step}>
+            <Grid item xs={4} sm={2} key={step}>
               <Box
                 sx={{
                   height: 6,
@@ -703,7 +703,8 @@ export default function ProfilePage() {
               <Typography
                 variant="caption"
                 sx={{
-                  fontSize: 10,
+                  fontSize: { xs: 10.5, sm: 10 },
+                  lineHeight: 1.25,
                   fontWeight: idx <= activeIndex ? 800 : 500,
                   color: idx <= activeIndex ? '#065f46' : '#94a3b8',
                   display: 'block',
@@ -1285,9 +1286,12 @@ export default function ProfilePage() {
               </Box>
 
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography variant="body2" sx={{ fontWeight: 600, color: '#334155', ml: 3.5 }}>
-                  In-App Popups (Toast)
-                </Typography>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <NotificationsNoneIcon fontSize="small" sx={{ color: notifSettings.toast ? '#059669' : '#94a3b8' }} />
+                  <Typography variant="body2" sx={{ fontWeight: 600, color: '#334155' }}>
+                    In-App Popups (Toast)
+                  </Typography>
+                </Stack>
                 <Switch
                   size="small"
                   checked={notifSettings.toast}
@@ -1343,13 +1347,16 @@ export default function ProfilePage() {
               onChange={(_, v) => setTabValue(v)}
               variant="scrollable"
               scrollButtons="auto"
+              allowScrollButtonsMobile
               sx={{
                 borderBottom: '1px solid #e2e8f0',
                 '& .MuiTab-root': {
                   textTransform: 'none',
                   fontWeight: 700,
-                  fontSize: 14,
-                  minHeight: 48,
+                  fontSize: { xs: 13, md: 13.5 },
+                  minHeight: 46,
+                  minWidth: 'auto',
+                  px: { xs: 1.25, md: 1.4 },
                   color: '#64748b',
                   '&.Mui-selected': {
                     color: '#064e3b',
@@ -1363,25 +1370,7 @@ export default function ProfilePage() {
               }}
             >
               <Tab label={`📦 Orders (${ordersLoading && orderHistory.length === 0 ? '…' : stats.orders})`} />
-              <Tab
-                label={
-                  <Badge
-                    badgeContent={unreadNotifsCount}
-                    color="error"
-                    sx={{
-                      '& .MuiBadge-badge': {
-                        right: -10,
-                        top: 2,
-                        bgcolor: '#ef4444',
-                        fontWeight: 800,
-                        fontSize: 10,
-                      },
-                    }}
-                  >
-                    🔔 Live Notifications
-                  </Badge>
-                }
-              />
+              <Tab label={`🔔 Notifications (${unreadNotifsCount})`} />
               <Tab label={`📍 Addresses (${addressesLoading && addressList.length === 0 ? '…' : stats.addresses})`} />
               <Tab label={`⭐ Reviews (${stats.reviews})`} />
               <Tab label={`🎧 Help Center (${stats.tickets})`} />
@@ -1480,7 +1469,11 @@ export default function ProfilePage() {
                             </Stack>
                             <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mt: 0.3 }}>
                               {new Date(row?.try_order?.created_at).toLocaleString()} •{' '}
-                              {row?.try_order?.delivery_mode === 'emergency_sos' ? '⚡ SOS 90-120 Min' : '🚚 Standard Slot'}
+                              {row?.try_order?.delivery_mode === 'emergency_sos'
+                                ? '⚡ SOS 90-120 Min'
+                                : row?.try_order?.scheduled_date
+                                ? `🚚 Scheduled: ${row.try_order.scheduled_date}`
+                                : '🚚 Standard Delivery'}
                             </Typography>
                           </Box>
                           <Chip
@@ -1501,7 +1494,9 @@ export default function ProfilePage() {
                                 Try Fee
                               </Typography>
                               <Typography variant="body2" sx={{ fontWeight: 800, color: '#0f172a' }}>
-                                ₹{row?.try_order?.try_fee || 0}
+                                {row?.final_order && Number(row.final_order.selected_items_count || 0) > 0
+                                  ? 'Waived (₹0)'
+                                  : `₹${row?.try_order?.try_fee || 0}`}
                               </Typography>
                             </Grid>
                             <Grid item xs={6} sm={3}>
@@ -1543,7 +1538,7 @@ export default function ProfilePage() {
                             }}
                             onClick={() => setTrackingOrderId(row.try_order.order_id)}
                           >
-                            🗺️ Track Live Rider
+                            Track Live Rider
                           </Button>
                           <Button
                             variant="contained"

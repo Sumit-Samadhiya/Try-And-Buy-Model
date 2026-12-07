@@ -179,8 +179,8 @@ export default function DeliveryHome() {
           <Stack direction="row" spacing={1}>
             <Chip
               size="small"
-              label="Route optimized"
-              sx={{ bgcolor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontWeight: 700 }}
+              label={tasks.some((t) => t.routePlanned) ? 'Route optimized' : 'Live queue'}
+              sx={{ bgcolor: 'rgba(56, 189, 248, 0.15)', color: '#7dd3fc', fontWeight: 700 }}
             />
             <Button
               size="small"

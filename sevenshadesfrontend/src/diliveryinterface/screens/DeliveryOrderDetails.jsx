@@ -161,18 +161,18 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
               {/* Order Info Header Card */}
               <Paper sx={{ p: 2.5, borderRadius: 3, bgcolor: 'rgba(30, 41, 59, 0.8)', border: '1px solid rgba(255, 255, 255, 0.1)', color: '#f8fafc', backdropFilter: 'blur(12px)' }}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
-                  <Typography variant="h6" sx={{ fontWeight: 800, color: '#f8fafc', letterSpacing: 0.5 }}>
+                  <Typography variant="h6" sx={{ fontWeight: 800, color: '#f8fafc', letterSpacing: 0.5, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                     {data.try_order.order_id}
                   </Typography>
                   <Typography variant="body2" sx={{ bgcolor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', px: 1.5, py: 0.5, borderRadius: 2, fontWeight: 700, width: 'fit-content' }}>
                     Status: {data.try_order.status.replaceAll('_', ' ')}
                   </Typography>
                 </Stack>
-                <Typography sx={{ color: '#94a3b8', fontSize: '0.95rem', mt: 0.5 }}>
+                <Typography sx={{ color: '#cbd5e1', fontSize: '0.95rem', mt: 0.5 }}>
                   {data.try_order.address_text}, {data.try_order.city} — {data.try_order.postcode}
                 </Typography>
-                <Typography sx={{ color: '#64748b', fontSize: '0.85rem', mt: 0.5 }}>
-                  Customer: {data.try_order.mobileno} · Slot: {data.try_order.delivery_slot}
+                <Typography sx={{ color: '#94a3b8', fontSize: '0.85rem', mt: 0.5 }}>
+                  Customer: {data.try_order.mobileno}{data.try_order.scheduled_date ? ` · Scheduled: ${data.try_order.scheduled_date}` : ''}
                 </Typography>
               </Paper>
 
@@ -394,8 +394,10 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                         <strong style={{ color: '#34d399' }}>Final Cash Payable: ₹{final.final_payable}</strong>
                       </Typography>
                     )}
-                    <Alert severity={data.customer_approved ? 'success' : 'warning'}>
-                      {data.customer_approved
+                    <Alert severity={final.payment_status === 'paid' || stage === 'Delivered' ? 'success' : data.customer_approved ? 'info' : 'warning'}>
+                      {final.payment_status === 'paid' || stage === 'Delivered'
+                        ? `Payment (${final.payment_mode === 'upi' ? 'UPI' : 'Cash'}) settled. Delivery complete.`
+                        : data.customer_approved
                         ? 'Customer approved this bill in their app. Collect payment below.'
                         : 'Waiting for customer in-app approval on their phone...'}
                     </Alert>

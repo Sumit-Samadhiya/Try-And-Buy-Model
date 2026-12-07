@@ -21,16 +21,16 @@ export default function DeliveryTaskCard({ task, onStatusChange, onOpenDetails }
         color: '#f8fafc',
       }}
     >
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Typography sx={{ fontWeight: 800, color: '#38bdf8', fontSize: '1rem' }}>{task.id}</Typography>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+        <Typography sx={{ fontWeight: 800, color: '#38bdf8', fontSize: '1rem', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{task.id}</Typography>
         <StatusPill status={task.status} />
       </Stack>
 
-      <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
         <Chip
           size="small"
-          label={task.routePlanned ? `Planned stop #${task.routeOrder}` : "Route not planned"}
-          sx={{ bgcolor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontWeight: 700 }}
+          label={task.routePlanned ? `Planned stop #${task.routeOrder}` : "Standard dispatch"}
+          sx={{ bgcolor: 'rgba(56, 189, 248, 0.15)', color: '#7dd3fc', fontWeight: 700 }}
         />
         <Chip
           size="small"
@@ -40,9 +40,11 @@ export default function DeliveryTaskCard({ task, onStatusChange, onOpenDetails }
       </Stack>
 
       <Typography sx={{ mt: 1.2, fontWeight: 700, color: '#ffffff', fontSize: '1.05rem' }}>{task.customerName}</Typography>
-      <Typography variant="body2" sx={{ color: '#94a3b8' }}>{task.customerPhone}</Typography>
+      {phone && !String(task.customerName || '').includes(phone) && (
+        <Typography variant="body2" sx={{ color: '#cbd5e1' }}>{task.customerPhone}</Typography>
+      )}
       <Typography variant="body2" sx={{ mt: 0.8, color: '#cbd5e1' }}>📍 {task.address}</Typography>
-      <Typography variant="body2" sx={{ color: '#94a3b8', mt: 0.8 }}>⏱️ Slot: {task.slot}</Typography>
+      <Typography variant="body2" sx={{ color: '#94a3b8', mt: 0.8 }}>{task.scheduledDate ? `📅 Scheduled: ${task.scheduledDate}` : `⏱️ Delivery: ${task.slot || 'Standard'}`}</Typography>
       <Typography variant="body2" sx={{ color: '#34d399', fontWeight: 600 }}>{task.trialType} • Fee: ₹{task.feeAmount}</Typography>
       <Typography variant="body2" sx={{ mt: 0.8, fontWeight: 700, color: '#94a3b8' }}>Garments</Typography>
       <Typography variant="body2" sx={{ color: '#cbd5e1' }}>{task.items.map((item) => item.name).join(', ')}</Typography>

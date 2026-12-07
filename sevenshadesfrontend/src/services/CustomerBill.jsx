@@ -11,7 +11,7 @@ import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import { postData, serverURL } from './FetchDjangoApiServices';
 import useOrderEvents from './useOrderEvents';
 
-export default function CustomerBill({ orderId }) {
+export default function CustomerBill({ orderId, embedded = false, onApproved }) {
   const [data, setData] = useState(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,26 @@ export default function CustomerBill({ orderId }) {
         payment_mode: mode || 'cash'
       });
       if (!result.status) throw new Error(result.message);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              customer_approved: true,
+              try_order: {
+                ...(prev.try_order || {}),
+                status: prev.try_order?.status === 'AWAITING_SELECTION_APPROVAL' ? 'SELECTION_SUBMITTED' : prev.try_order?.status,
+              },
+              final_order: {
+                ...(prev.final_order || {}),
+                ...(result.data || {}),
+                approved_revision: result?.data?.approved_revision ?? prev.final_order?.bill_revision,
+                payment_mode: mode || 'cash',
+              },
+            }
+          : prev
+      );
       setMessage(result.data.final_payable > 0 ? (mode === 'upi' ? 'Approved! Scan the dynamic UPI QR code below to complete payment.' : 'Approved. Pay the exact balance in cash to your assigned rider.') : 'Approval recorded.');
+      onApproved?.(result.data);
     } catch (error) { setMessage(error.message); }
     await load(); setBusy(false);
   };
@@ -47,7 +66,7 @@ export default function CustomerBill({ orderId }) {
   const final = data?.final_order;
 
   return (
-    <Box sx={{ width: '100%', maxWidth: 640, mx: 'auto', py: { xs: 2, sm: 3 } }}>
+    <Box sx={{ width: '100%', maxWidth: 640, mx: 'auto', py: embedded ? 0.5 : { xs: 2, sm: 3 } }}>
       <Paper
         elevation={0}
         sx={{
@@ -69,7 +88,7 @@ export default function CustomerBill({ orderId }) {
                 Trial Settlement Bill
               </Typography>
             </Box>
-            <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em' }}>
+            <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
               {orderId}
             </Typography>
           </Box>
@@ -158,12 +177,9 @@ export default function CustomerBill({ orderId }) {
                     '&:hover': { borderColor: '#cbd5e1', bgcolor: '#f8fafc' },
                   }}
                 >
-                  <Box>
+                  <Box sx={{ minWidth: 0, pr: 1 }}>
                     <Typography sx={{ fontWeight: 700, fontSize: '15px', color: '#0f172a' }}>
                       {item.product_name} · {item.size} · {item.color} · Qty {item.qty}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: '#64748b' }}>
-                      Size: {item.size} | Color: {item.color} | Quantity: {item.qty}
                     </Typography>
                   </Box>
                   <Typography sx={{ fontWeight: 800, fontSize: '16px', color: '#064e3b' }}>

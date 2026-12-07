@@ -218,14 +218,14 @@ export default function Header() {
                     boxShadow: '0 4px 20px rgba(6, 78, 59, 0.25)',
                 }}
             >
-                <Toolbar sx={{ height: 68, px: { xs: 2, sm: 3 } }}>
+                <Toolbar sx={{ height: 68, px: { xs: 1.25, sm: 3 }, gap: { xs: 0.5, sm: 1 } }}>
                     {sm_matches && (
                         <IconButton
-                            size="large"
+                            size="medium"
                             edge="start"
                             color="inherit"
                             aria-label="menu"
-                            sx={{ mr: 1 }}
+                            sx={{ mr: 0.25 }}
                             onClick={handleDrawerOpen}
                         >
                             <MenuIcon />
@@ -236,7 +236,7 @@ export default function Header() {
                     <Link
                         to="/home"
                         aria-label="Doordrape Home"
-                        style={{ cursor: 'pointer', display: 'flex', alignItems: 'baseline', gap: 6, textDecoration: 'none' }}
+                        style={{ cursor: 'pointer', display: 'flex', alignItems: 'baseline', gap: 6, textDecoration: 'none', flexShrink: 0 }}
                     >
                         <Typography
                             variant="h6"
@@ -244,12 +244,12 @@ export default function Header() {
                             sx={{
                                 fontFamily: "'Plus Jakarta Sans', sans-serif",
                                 fontWeight: 800,
-                                fontSize: { xs: 20, sm: 24 },
+                                fontSize: { xs: 18, sm: 24 },
                                 letterSpacing: '-0.02em',
                                 color: '#ffffff',
                             }}
                         >
-                            <BrandLogo light size={28} />
+                            <BrandLogo light size={sm_matches ? 22 : 28} />
                         </Typography>
                     </Link>
 
@@ -321,7 +321,8 @@ export default function Header() {
                         marginLeft: 'auto',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: md_matches ? 12 : 20,
+                        gap: sm_matches ? 4 : md_matches ? 12 : 20,
+                        flexShrink: 0,
                     }}>
                         {/* Mobile Search Icon Button */}
                         {md_matches && (
@@ -335,9 +336,9 @@ export default function Header() {
                                     flexDirection: 'column',
                                     alignItems: 'center',
                                     cursor: 'pointer',
-                                    padding: '4px 8px',
+                                    padding: sm_matches ? '4px 5px' : '4px 8px',
                                     borderRadius: '8px',
-                                    minWidth: 44,
+                                    minWidth: sm_matches ? 38 : 44,
                                     minHeight: 44,
                                     justifyContent: 'center',
                                     transition: 'background-color 0.15s ease',
@@ -360,9 +361,10 @@ export default function Header() {
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 cursor: 'pointer',
-                                padding: '4px 8px',
+                                padding: sm_matches ? '4px 5px' : '4px 8px',
                                 borderRadius: '8px',
                                 transition: 'background-color 0.15s ease',
+                                whiteSpace: 'nowrap',
                             }}
                             onMouseEnter={(e) => {
                                 e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)';
@@ -371,8 +373,8 @@ export default function Header() {
                             }}
                             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                         >
-                            <PersonOutlineIcon style={{ fontSize: 24, color: '#ffffff' }} />
-                            <span style={{ fontSize: 11, fontWeight: 600, color: '#d1fae5' }}>
+                            <PersonOutlineIcon style={{ fontSize: 22, color: '#ffffff' }} />
+                            <span style={{ fontSize: 11, fontWeight: 600, color: '#d1fae5', whiteSpace: 'nowrap' }}>
                                 {userData?.fname || 'Sign In'}
                             </span>
                         </ButtonBase>
@@ -385,9 +387,10 @@ export default function Header() {
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 cursor: 'pointer',
-                                padding: '4px 8px',
+                                padding: sm_matches ? '4px 5px' : '4px 8px',
                                 borderRadius: '8px',
                                 transition: 'background-color 0.15s ease',
+                                whiteSpace: 'nowrap',
                             }}
                             onMouseEnter={(e) => {
                                 e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)';
@@ -407,9 +410,9 @@ export default function Header() {
                                     }
                                 }}
                             >
-                                <ShoppingBagOutlinedIcon style={{ fontSize: 24, color: '#ffffff' }} />
+                                <ShoppingBagOutlinedIcon style={{ fontSize: 22, color: '#ffffff' }} />
                             </Badge>
-                            <span style={{ fontSize: 11, fontWeight: 600, color: '#d1fae5' }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: '#d1fae5', whiteSpace: 'nowrap' }}>
                                 Try Bag
                             </span>
                         </ButtonBase>
