@@ -32,6 +32,24 @@
       ]
     },
     {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(index\\.html|app-shell\\.html|home|productpage|privacy-policy|terms-and-conditions)?",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/sw.js",
       "headers": [
         {
@@ -75,7 +93,7 @@
       "destination": "/index.html"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/|api/|media/|images/|catalog/|sw\\.js|favicon\\.ico|robots\\.txt|sitemap\\.xml|manifest\\.json).*)",
       "destination": "/app-shell.html"
     }
   ]
