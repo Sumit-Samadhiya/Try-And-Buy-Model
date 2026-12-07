@@ -281,7 +281,7 @@ export default function ProductDetailsComponent(props) {
 
     React.useEffect(() => {
         const nextImg = items?.[activeImgIndex + 1];
-        if (nextImg) preloadResponsiveImage(nextImg, '(max-width: 960px) 92vw, 560px', false, [480, 640, 960]);
+        if (nextImg) preloadResponsiveImage(nextImg, '(max-width: 960px) 92vw, 560px', false, [320, 480, 640]);
     }, [items, activeImgIndex]);
 
     const show = () => {

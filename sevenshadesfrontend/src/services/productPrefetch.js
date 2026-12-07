@@ -20,7 +20,7 @@ export async function prefetchProduct(item) {
     const matched = (targetColor && variants.find(v => String(v.color || '').trim().toLowerCase() === targetColor)) || variants[0];
     const gallery = String(matched?.icon || '').split(',').map(s => s.trim()).filter(Boolean);
     if (gallery[0]) {
-      preloadResponsiveImage(gallery[0], '(max-width: 960px) 92vw, 560px');
+      preloadResponsiveImage(gallery[0], '(max-width: 960px) 92vw, 560px', false, [320, 480, 640]);
     }
     if (gallery[1]) {
       preloadResponsiveImage(gallery[1], '96px', false, [320]);
