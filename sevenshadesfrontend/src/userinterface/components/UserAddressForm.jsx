@@ -67,13 +67,21 @@ export default function UserAddressForm() {
   const [addressList, setAddressList] = useState([]);
   const [selectedAddressIndex, setSelectedAddressIndex] = useState(-1);
   const [deliveryMode, setDeliveryMode] = useState('standard');
-  const [deliverySlot, setDeliverySlot] = useState('10:00 AM - 02:00 PM');
-  const [deliveryDate, setDeliveryDate] = useState(() => indiaDate());
   const [clock, setClock] = useState(Date.now());
+  const [deliveryDate, setDeliveryDate] = useState(() => {
+    const todayIso = indiaDate();
+    if (deliverySlots.some(slot => slotAvailable(todayIso, slot, Date.now()))) {
+      return todayIso;
+    }
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return indiaDate(tomorrow);
+  });
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 30000); return () => clearInterval(timer); }, []);
-  useEffect(() => {
-    if (!slotAvailable(deliveryDate, deliverySlot, clock)) setDeliverySlot(deliverySlots.find(slot => slotAvailable(deliveryDate, slot, clock)) || '');
-  }, [deliveryDate, deliverySlot, clock]);
+  const resolvedDeliverySlot = useMemo(
+    () => deliverySlots.find(slot => slotAvailable(deliveryDate, slot, clock)) || '',
+    [deliveryDate, clock]
+  );
   const [editingAddress, setEditingAddress] = useState(null);
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -327,8 +335,8 @@ export default function UserAddressForm() {
 
   const handlePlaceOrder = () => {
     if (submittingRef.current) return;
-    if (deliveryMode === 'standard' && !slotAvailable(deliveryDate, deliverySlot)) {
-      notify('Choose an available delivery slot and date.');
+    if (deliveryMode === 'standard' && !resolvedDeliverySlot) {
+      notify('No delivery window remains for Today. Please choose Tomorrow or Next Day.');
       return;
     }
     if (!billingItems.length || billingItems.some(item => !item.size)) {
@@ -362,7 +370,7 @@ export default function UserAddressForm() {
           address_type: selectedAddress.address_type || 'Residential',
         },
         delivery_mode: deliveryMode,
-        delivery_slot: deliveryMode === 'emergency_sos' ? 'Immediate SOS Delivery (90-120 mins)' : deliverySlot,
+        delivery_slot: deliveryMode === 'emergency_sos' ? 'Immediate SOS Delivery (90-120 mins)' : resolvedDeliverySlot,
         delivery_date: deliveryDate,
         items: billingItems.map((item) => ({
           product_details_id: item.id,
@@ -817,46 +825,34 @@ export default function UserAddressForm() {
                   {deliveryMode === 'standard' && (
                     <Box sx={{ mt: 1.5 }}>
                       <Typography variant="caption" sx={{ fontWeight: 700, color: '#374151' }}>
-                        Scheduled Delivery Date:
+                        Scheduled Delivery Day:
                       </Typography>
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5, mb: 1.5 }}>
+                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
                         {[0, 1, 2].map((offset) => {
                           const d = new Date();
                           d.setDate(d.getDate() + offset);
                           const iso = indiaDate(d);
-                          const label = offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                          const label = offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : 'Next Day';
+                          const dayHasSlot = deliverySlots.some(slot => slotAvailable(iso, slot, clock));
                           return (
                             <Button
                               key={iso}
                               size="small"
+                              disabled={!dayHasSlot}
                               variant={deliveryDate === iso ? 'contained' : 'outlined'}
                               onClick={(e) => { e.stopPropagation(); setDeliveryDate(iso); }}
-                              sx={{ fontSize: 12, minHeight: 40, fontWeight: 700, py: 0.5, bgcolor: deliveryDate === iso ? '#111827' : undefined }}
+                              sx={{ fontSize: 12, minHeight: 40, fontWeight: 700, px: 2, py: 0.5, bgcolor: deliveryDate === iso ? '#111827' : undefined }}
                             >
                               {label}
                             </Button>
                           );
                         })}
                       </Stack>
-
-                      <Typography variant="caption" sx={{ fontWeight: 700, color: '#374151' }}>
-                        Route Slot:
-                      </Typography>
-                      <Stack spacing={0.5} sx={{ mt: 0.5 }}>
-                        {!deliverySlot && <Typography role="status">No slots remain for this date. Please choose another day.</Typography>}
-                        {deliverySlots.map((slot) => (
-                          <Button
-                            key={slot}
-                            disabled={!slotAvailable(deliveryDate, slot, clock)}
-                            size="small"
-                            variant={deliverySlot === slot ? 'contained' : 'outlined'}
-                            onClick={(e) => { e.stopPropagation(); setDeliverySlot(slot); }}
-                            sx={{ fontSize: 12, minHeight: 40, fontWeight: 700, py: 0.5, bgcolor: deliverySlot === slot ? '#111827' : undefined }}
-                          >
-                            {slot}
-                          </Button>
-                        ))}
-                      </Stack>
+                      {!resolvedDeliverySlot && (
+                        <Typography variant="caption" role="status" sx={{ color: '#b91c1c', display: 'block', mt: 0.75, fontWeight: 600 }}>
+                          Today’s delivery window has ended. Please select Tomorrow or Next Day.
+                        </Typography>
+                      )}
                     </Box>
                   )}
                 </Paper>

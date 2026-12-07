@@ -37,7 +37,9 @@ test('bag preserves size and saved address in checkout and prevents double submi
   fireEvent.click(screen.getByRole('button', { name: /Proceed To Address/i }));
   await screen.findAllByText('Saved Home');
   fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
-  fireEvent.click(screen.getByRole('button', { name: '10:00 AM - 02:00 PM' }));
+  expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Next Day' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '10:00 AM - 02:00 PM' })).not.toBeInTheDocument();
   expect(screen.getByText(/Once your purchase is finalized, returns and refunds are not available/)).toBeInTheDocument();
   const button = screen.getByRole('button', { name: /Book Home Trial|Place Free Trial Order/i });
   fireEvent.click(button);
@@ -46,7 +48,7 @@ test('bag preserves size and saved address in checkout and prevents double submi
   const payload = postData.mock.calls.find(([endpoint]) => endpoint === 'try_order_create')[1];
   expect(payload.address_id).toBe(12);
   expect(payload.items[0]).toMatchObject({ product_details_id: 7, size: 'medium', qty: 1 });
-  expect(payload.delivery_slot).toBe('10:00 AM - 02:00 PM');
+  expect(['10:00 AM - 02:00 PM', '02:00 PM - 06:00 PM', '06:00 PM - 09:00 PM']).toContain(payload.delivery_slot);
   expect(payload.delivery_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(payload.scheduled_date).toBeUndefined();
   expect(payload.try_payment_mode).toBeUndefined();
