@@ -311,7 +311,7 @@ export default function ProductDetailsComponent(props) {
                 <img
                     width={720}
                     height={900}
-                    {...responsiveImage(item, '(max-width: 960px) 92vw, 560px', false, [480, 640, 960])}
+                    {...responsiveImage(item, '(max-width: 960px) 92vw, 560px', false, [320, 480, 640])}
                     alt={product.productid?.productname || 'Product'}
                     className="pdp-main-image"
                     loading={itemIndex === 0 ? 'eager' : 'lazy'}

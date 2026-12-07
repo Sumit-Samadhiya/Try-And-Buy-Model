@@ -42,6 +42,19 @@ export function guidePosition(scroll, width, height, bubbleHeight = 98) {
   return { x, y: safeY, below, offset: left - x, tail: clamp(x + size / 2 - left, 18, bubbleWidth - 18) };
 }
 
+const cornerPosition = (width, height) => {
+  const mobile = width <= 600;
+  const size = mobile ? 54 : 64;
+  const bubbleWidth = Math.min(mobile ? 230 : 270, width - 24);
+  return {
+    x: Math.max(12, width - size - (mobile ? 12 : 20)),
+    y: Math.max(140, height - size - (mobile ? 14 : 20)),
+    below: false,
+    offset: -(bubbleWidth - size),
+    tail: Math.max(18, bubbleWidth - Math.round(size / 2)),
+  };
+};
+
 export default function DrapeyMascot({ routeKey = 'home', greetingMessage = greeting, autoQuiet = false }) {
   const [reduced, setReduced] = useState(false);
   const [message, setMessage] = useState(greetingMessage);
@@ -49,7 +62,7 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
   const [phase, setPhase] = useState(autoQuiet ? 'quiet' : 'thinking');
   const [replay, setReplay] = useState(0);
   const [sleepy, setSleepy] = useState(false);
-  const [position, setPosition] = useState(() => guidePosition(0, window.innerWidth, window.innerHeight));
+  const [position, setPosition] = useState(() => (autoQuiet ? cornerPosition(window.innerWidth, window.innerHeight) : guidePosition(0, window.innerWidth, window.innerHeight)));
   const [isDragging, setIsDragging] = useState(false);
   const bubble = useRef(null);
   const dismissed = useRef(false);
@@ -155,17 +168,9 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
           return;
         }
 
-        const next = guidePosition(window.scrollY, window.innerWidth, window.innerHeight, bubble.current?.offsetHeight || 98);
-        if (!['home', '/', '/home'].includes(routeKey)) {
-          const mobile = window.innerWidth <= 600;
-          const size = mobile ? 54 : 64;
-          const bubbleWidth = Math.min(mobile ? 230 : 270, window.innerWidth - 24);
-          next.x = Math.max(12, window.innerWidth - size - (mobile ? 12 : 20));
-          next.y = Math.max(140, window.innerHeight - size - (mobile ? 14 : 20));
-          next.below = false;
-          next.offset = -(bubbleWidth - size);
-          next.tail = Math.max(18, bubbleWidth - Math.round(size / 2));
-        }
+        const next = (autoQuietRef.current || !['home', '/', '/home'].includes(routeKey))
+          ? cornerPosition(window.innerWidth, window.innerHeight)
+          : guidePosition(window.scrollY, window.innerWidth, window.innerHeight, bubble.current?.offsetHeight || 98);
         setPosition(old => Object.keys(next).every(key => old[key] === next[key]) ? old : next);
       });
     };
@@ -187,6 +192,7 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
   const autoQuietRef = useRef(autoQuiet);
   autoQuietRef.current = autoQuiet;
   const forceSpeakRef = useRef(false);
+  const hideDelayRef = useRef(7000);
 
   useEffect(() => {
     const feedback = event => {
@@ -202,14 +208,17 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
       setReplay(value => value + 1);
 
       if (actionTone === 'add_to_cart') {
-        feedbackUntil.current = Date.now() + 6000;
+        hideDelayRef.current = 2600;
+        feedbackUntil.current = Date.now() + 5000;
         setSpecialAction('yahoo');
-        setTimeout(() => setSpecialAction(null), 3600);
+        setTimeout(() => setSpecialAction(null), 2600);
       } else if (actionTone === 'order_success') {
+        hideDelayRef.current = 7000;
         feedbackUntil.current = Date.now() + 9000;
         setSpecialAction('order_success');
         setTimeout(() => setSpecialAction(null), 5000);
       } else {
+        hideDelayRef.current = 7000;
         feedbackUntil.current = Date.now() + 14000;
       }
     };
@@ -251,11 +260,13 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
           clearInterval(typing);
           setPhase('speaking');
           clearTimeout(hideTimerRef.current);
+          const delay = hideDelayRef.current;
+          hideDelayRef.current = 7000;
           hideTimerRef.current = setTimeout(() => {
             if (!isHoveredRef.current) {
               setPhase('quiet');
             }
-          }, 7000);
+          }, delay);
         }
       }, 25);
     }, 600);

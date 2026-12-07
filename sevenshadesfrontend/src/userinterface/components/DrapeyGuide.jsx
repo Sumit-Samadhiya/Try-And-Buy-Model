@@ -30,5 +30,5 @@ export default function DrapeyGuide() {
         ? 'Admin workspace ready hai! Store analytics and products manage karo. 📊'
         : 'Main Drapey hoon! Aapki shopping ko easy banane ke liye yahin hoon. 😊');
 
-  return <DrapeyMascot routeKey={pathname} greetingMessage={message} autoQuiet={!home} />;
+  return <DrapeyMascot routeKey={pathname} greetingMessage={message} autoQuiet />;
 }

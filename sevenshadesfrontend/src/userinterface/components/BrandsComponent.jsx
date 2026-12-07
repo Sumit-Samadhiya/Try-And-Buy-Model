@@ -46,12 +46,18 @@ export default function BrandsComponent(props) {
                         onClick={() => props?.onItemClick && props.onItemClick(item)}
                         role="button"
                         tabIndex={0}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                props?.onItemClick && props.onItemClick(item);
+                            }
+                        }}
                         title={item.brandname || 'Brand'}
                     >
                         <img
                             width={240}
                             height={160}
-                            {...responsiveImage(item.icon, '(max-width: 600px) 50vw, 20vw')}
+                            {...responsiveImage(item.icon, '(max-width: 600px) 50vw, 20vw', false, [320, 480, 640])}
                             alt={item.brandname || ''}
                             loading="lazy"
                             decoding="async"

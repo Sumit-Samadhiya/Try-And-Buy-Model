@@ -90,7 +90,7 @@ export default function DrawerComponent({ open, setOpen }) {
                 {/* Drawer Header */}
                 <div className="drawer-header">
                     <div className="drawer-brand">
-                        <span className="drawer-brand-title"><BrandLogo light size={28} /></span>
+                        <span className="drawer-brand-title"><BrandLogo size={28} /></span>
                         <span className="drawer-brand-tag">⚡ Try &amp; Buy Fashion</span>
                     </div>
                     <button

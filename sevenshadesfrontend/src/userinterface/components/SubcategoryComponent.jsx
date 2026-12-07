@@ -59,7 +59,7 @@ export default function SubcategoryComponent({ data = [], onItemClick }) {
                 <img
                   width={400}
                   height={500}
-                  {...responsiveImage(item.icon, '(max-width: 600px) 90vw, 25vw')}
+                  {...responsiveImage(item.icon, '(max-width: 600px) 90vw, 25vw', false, [320, 480, 640])}
                   alt={item.subcategoryname}
                   loading="lazy"
                   decoding="async"

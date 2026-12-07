@@ -294,7 +294,7 @@ export default function RecommendedProducts({
                             {/* Image Wrapper */}
                             <div className="rec-image-wrapper">
                                 <img
-                                    {...responsiveImage(item.icon)}
+                                    {...responsiveImage(item.icon, '(max-width: 600px) 50vw, 25vw', false, [320, 480, 640])}
                                     alt={item.productname ? `${item.productname} - Doordrape Try & Buy` : 'Fashion item'}
                                     className="rec-img"
                                     loading="lazy"

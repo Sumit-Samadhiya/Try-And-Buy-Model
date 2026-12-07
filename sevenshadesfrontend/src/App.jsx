@@ -88,7 +88,9 @@ function App() {
         <Route element={<RequireSession role="rider"><DeliveryHelpCenter/></RequireSession>} path={"/delivery/help-center"}/>
         <Route element={<Navigate to="/delivery/login" replace />} path={"/deliverydashboard"}/>
         <Route element={<PrivacyPolicy />} path="/privacy-policy" />
+        <Route element={<Navigate to="/privacy-policy" replace />} path="/privacypolicy" />
         <Route element={<TermsAndConditions />} path="/terms-and-conditions" />
+        <Route element={<Navigate to="/terms-and-conditions" replace />} path="/terms" />
         <Route path="*" element={<NotFound />} />
       </Routes></Suspense>
       {idleWidgetsReady && (
