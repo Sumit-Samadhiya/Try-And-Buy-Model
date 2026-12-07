@@ -705,7 +705,7 @@ export default function DeliveryOps() {
                         <Typography variant="body2" sx={{ color: '#6b7280' }}>
                           Assigned: {new Date(row.assigned_at).toLocaleString()}
                           {row.updated_at ? ` • Updated: ${new Date(row.updated_at).toLocaleString()}` : ''}
-                          {row?.try_order?.delivery_slot ? ` • Slot: ${row.try_order.delivery_slot}` : ''}
+                          {row?.try_order?.scheduled_date ? ` • Scheduled: ${row.try_order.scheduled_date}` : ''}
                         </Typography>
                       </Box>
                       <Chip size="small" label={row.status} color={row.status === 'Delivered' ? 'success' : row.status === 'On Route' ? 'warning' : 'info'} />

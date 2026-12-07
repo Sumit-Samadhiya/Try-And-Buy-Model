@@ -331,19 +331,19 @@ export default function DisplayAllOrders() {
                       >
                         <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
                           {/* Card Header: Order ID + Status Chips */}
-                          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" sx={{ mb: 1.5 }}>
-                            <Box>
-                              <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: '#0f172a' }}>
+                          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems="flex-start" spacing={1} sx={{ mb: 1.5 }}>
+                            <Box sx={{ minWidth: 0 }}>
+                              <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: '#0f172a', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                                 #{order.tryOrderId}
                               </Typography>
                               <Stack direction="row" alignItems="center" spacing={0.5} sx={{ color: '#64748b', mt: 0.3 }}>
-                                <AccessTimeRoundedIcon sx={{ fontSize: 13 }} />
+                                <AccessTimeRoundedIcon sx={{ fontSize: 13, flexShrink: 0 }} />
                                 <Typography variant="caption">
                                   {order.createdAt}{order.scheduledDate && order.scheduledDate !== '-' ? ` · Scheduled: ${order.scheduledDate}` : ''}
                                 </Typography>
                               </Stack>
                             </Box>
-                            <Stack direction="row" spacing={0.8} alignItems="center">
+                            <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" useFlexGap>
                               <Chip
                                 size="small"
                                 label={order.tryStatus}

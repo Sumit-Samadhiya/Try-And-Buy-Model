@@ -1353,10 +1353,10 @@ export default function ProfilePage() {
                 '& .MuiTab-root': {
                   textTransform: 'none',
                   fontWeight: 700,
-                  fontSize: { xs: 13, md: 13.5 },
-                  minHeight: 46,
+                  fontSize: { xs: 12.5, md: 12.5 },
+                  minHeight: 44,
                   minWidth: 'auto',
-                  px: { xs: 1.25, md: 1.4 },
+                  px: { xs: 1, md: 1.05 },
                   color: '#64748b',
                   '&.Mui-selected': {
                     color: '#064e3b',
@@ -1370,10 +1370,10 @@ export default function ProfilePage() {
               }}
             >
               <Tab label={`📦 Orders (${ordersLoading && orderHistory.length === 0 ? '…' : stats.orders})`} />
-              <Tab label={`🔔 Notifications (${unreadNotifsCount})`} />
+              <Tab label={`🔔 Alerts (${unreadNotifsCount})`} />
               <Tab label={`📍 Addresses (${addressesLoading && addressList.length === 0 ? '…' : stats.addresses})`} />
               <Tab label={`⭐ Reviews (${stats.reviews})`} />
-              <Tab label={`🎧 Help Center (${stats.tickets})`} />
+              <Tab label={`🎧 Help (${stats.tickets})`} />
               <Tab label="⚙️ Account" />
             </Tabs>
 

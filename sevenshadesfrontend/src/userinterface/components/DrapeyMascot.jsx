@@ -123,10 +123,7 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
 
   useEffect(() => {
     let frame;
-    const update = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
+    const applyLayout = () => {
         const sections = ['home', '/', '/home'].includes(routeKey) ? [...document.querySelectorAll('[data-drapey-message]')] : [];
         const active = sections.filter(section => section.getBoundingClientRect().top <= window.innerHeight * .5).pop();
         const targetMessage = active?.dataset.drapeyMessage || greetingMessage;
@@ -172,12 +169,19 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
           ? cornerPosition(window.innerWidth, window.innerHeight)
           : guidePosition(window.scrollY, window.innerWidth, window.innerHeight, bubble.current?.offsetHeight || 98);
         setPosition(old => Object.keys(next).every(key => old[key] === next[key]) ? old : next);
+    };
+    const update = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        applyLayout();
       });
     };
-    update();
+    const onResize = () => applyLayout();
+    applyLayout();
     window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
-    window.visualViewport?.addEventListener('resize', update);
+    window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     if (bubble.current) resize?.observe(bubble.current);
     const main = document.querySelector('main');
@@ -186,13 +190,15 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
       cancelAnimationFrame(frame);
       resize?.disconnect();
       window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-      window.visualViewport?.removeEventListener('resize', update);
+      window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
     };
   }, [routeKey, greetingMessage, rageState, specialAction]);
 
   const autoQuietRef = useRef(autoQuiet);
   autoQuietRef.current = autoQuiet;
+  const routeKeyRef = useRef(routeKey);
+  routeKeyRef.current = routeKey;
   const forceSpeakRef = useRef(false);
   const hideDelayRef = useRef(7000);
 
@@ -201,8 +207,11 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
       const detail = event.detail;
       if (!detail || typeof detail.message !== 'string' || !detail.message.trim()) return;
 
-      forceSpeakRef.current = true;
       const actionTone = detail.tone || 'info';
+      // Checkout already displays an inline error Alert directly above the submit CTA; avoid covering it with a popup bubble.
+      if (routeKeyRef.current === '/displaycheckout' && actionTone === 'error') return;
+
+      forceSpeakRef.current = true;
       setSleepy(false);
       setTone(actionTone);
       setMessage(detail.message.slice(0, 220));

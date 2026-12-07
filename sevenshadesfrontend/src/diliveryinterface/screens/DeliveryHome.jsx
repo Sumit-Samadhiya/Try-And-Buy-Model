@@ -202,7 +202,7 @@ export default function DeliveryHome() {
           sx={{
             mt: 1.5,
             borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-            '& .MuiTab-root': { color: '#94a3b8', fontWeight: 700, textTransform: 'none', fontSize: '0.95rem', '&.Mui-selected': { color: '#34d399' } },
+            '& .MuiTab-root': { color: '#94a3b8', fontWeight: 700, textTransform: 'none', fontSize: { xs: '0.85rem', sm: '0.95rem' }, minWidth: 'auto', px: { xs: 1.25, sm: 2 }, '&.Mui-selected': { color: '#34d399' } },
             '& .MuiTabs-indicator': { bgcolor: '#10b981', height: 3 },
           }}
         >

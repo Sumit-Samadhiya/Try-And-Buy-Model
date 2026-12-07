@@ -9,6 +9,7 @@
     margin: 0 auto;
     padding: 32px 24px 96px;
     box-sizing: border-box;
+    overflow-x: clip;
 }
 
 @media (max-width: 768px) {
@@ -23,6 +24,9 @@
     flex-direction: row;
     gap: 48px;
     align-items: flex-start;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
 }
 
 @media (max-width: 960px) {
@@ -40,6 +44,8 @@
     gap: 16px;
     flex: 1 1 55%;
     max-width: 680px;
+    width: 100%;
+    min-width: 0;
     position: sticky;
     top: 24px;
 }
@@ -49,6 +55,8 @@
         position: static;
         flex-direction: column-reverse;
         max-width: 100%;
+        width: 100%;
+        overflow: hidden;
     }
 }
 
@@ -119,7 +127,8 @@
     .pdp-slider-viewport {
         flex: none;
         width: 100%;
-        max-height: 480px;
+        max-width: 100%;
+        max-height: 440px;
     }
 }
 

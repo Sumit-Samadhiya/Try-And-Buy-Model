@@ -235,8 +235,19 @@ export default function DeliveryShell({ title, subtitle, activePage, children })
               }}
             >
               <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1}>
-                <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 900, color: '#ffffff' }}>{title}</Typography>
+                <Box sx={{ minWidth: 0, width: '100%' }}>
+                  <Typography
+                    variant="h5"
+                    sx={{
+                      fontWeight: 900,
+                      color: '#ffffff',
+                      fontSize: { xs: '1.15rem', sm: '1.5rem' },
+                      wordBreak: 'break-word',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {title}
+                  </Typography>
                   {subtitle ? <Typography variant="body2" sx={{ color: '#94a3b8', mt: 0.3 }}>{subtitle}</Typography> : null}
                 </Box>
                 <Chip
