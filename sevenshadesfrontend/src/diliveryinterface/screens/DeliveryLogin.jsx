@@ -268,13 +268,13 @@ export default function DeliveryLogin() {
               >
                 <BrandMark size={40} />
               </Box>
-              <Typography variant="h4" sx={{ fontWeight: 900, color: '#ffffff', letterSpacing: '-0.5px' }}>
+              <Typography component="h1" variant="h4" sx={{ fontWeight: 900, color: '#ffffff', letterSpacing: '-0.5px' }}>
                 Doordrape
               </Typography>
-              <Typography variant="subtitle1" sx={{ color: '#10b981', fontWeight: 700 }}>
+              <Typography variant="subtitle1" sx={{ color: '#34d399', fontWeight: 700 }}>
                 Rider Partner Cockpit
               </Typography>
-              <Typography variant="body2" sx={{ color: '#94a3b8' }}>
+              <Typography variant="body2" sx={{ color: '#cbd5e1' }}>
                 Sign in with your assigned Rider ID or registered mobile to start today's delivery shift.
               </Typography>
             </Stack>
@@ -297,7 +297,7 @@ export default function DeliveryLogin() {
                 <TextField
                   fullWidth
                   label="Rider ID or Mobile Number"
-                  placeholder="e.g. RDR-xxxxxxxx or 9876543210"
+                  placeholder="e.g. RDR-01 or 9876543210"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   disabled={loading}
@@ -400,13 +400,13 @@ export default function DeliveryLogin() {
                   sx={{
                     py: 1.6,
                     borderRadius: 2.5,
-                    bgcolor: '#10b981',
+                    bgcolor: '#047857',
                     color: '#ffffff',
                     fontWeight: 800,
                     fontSize: '1rem',
                     textTransform: 'none',
-                    boxShadow: '0 10px 20px -5px rgba(16, 185, 129, 0.4)',
-                    '&:hover': { bgcolor: '#059669' },
+                    boxShadow: '0 10px 20px -5px rgba(4, 120, 87, 0.45)',
+                    '&:hover': { bgcolor: '#065f46' },
                     '&:disabled': { bgcolor: 'rgba(16, 185, 129, 0.3)' }
                   }}
                 >
@@ -440,9 +440,9 @@ export default function DeliveryLogin() {
             </Stack>
 
             <Box sx={{ mt: 3, textAlign: 'center' }}>
-              <Typography variant="caption" sx={{ color: '#64748b' }}>
+              <Typography variant="caption" sx={{ color: '#cbd5e1' }}>
                 New rider onboarding or password reset? Contact Store Dispatch Admin via{' '}
-                <Link to="/adminlogin" style={{ color: '#10b981', textDecoration: 'none', fontWeight: 600 }}>
+                <Link to="/adminlogin" style={{ color: '#34d399', textDecoration: 'none', fontWeight: 600 }}>
                   Admin Portal
                 </Link>
               </Typography>

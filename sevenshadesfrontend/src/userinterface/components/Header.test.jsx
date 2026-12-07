@@ -64,8 +64,8 @@ describe('Header Component', () => {
         const mobileSearchBtn = screen.getByTestId('mobile-search-toggle');
         fireEvent.click(mobileSearchBtn);
 
-        // MobileSearchOverlay input is now visible
-        expect(screen.getByPlaceholderText(/Search styles, brands, categories/i)).toBeInTheDocument();
+        // MobileSearchOverlay lazy-loads when opened
+        expect(await screen.findByPlaceholderText(/Search styles, brands, categories/i)).toBeInTheDocument();
         expect(screen.getByTestId('mobile-search-close')).toBeInTheDocument();
     });
 

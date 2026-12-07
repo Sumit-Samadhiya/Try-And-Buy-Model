@@ -16,7 +16,7 @@ export default function NotFound() {
             <Typography variant="h1" sx={{ fontWeight: 900, fontSize: { xs: '72px', sm: '96px' }, color: '#111827', lineHeight: 1 }}>
               404
             </Typography>
-            <Typography variant="h5" sx={{ fontWeight: 800, mt: 2, mb: 1, color: '#1f2937' }}>
+            <Typography component="h2" variant="h5" sx={{ fontWeight: 800, mt: 2, mb: 1, color: '#1f2937' }}>
               Page Not Found
             </Typography>
             <Typography variant="body2" sx={{ color: '#6b7280', mb: 4, maxWidth: 360, mx: 'auto' }}>

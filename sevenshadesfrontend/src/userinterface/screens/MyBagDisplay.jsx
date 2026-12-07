@@ -14,7 +14,7 @@ export default function MyBagDisplay() {
             <Header />
             <div>
                 <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 70, marginTop: 30 }}>
-                    <h2 style={{ margin: 0 }}>TRY BAG</h2>
+                    <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800 }}>TRY BAG</h1>
                 </div>
                 <MyBag data={products} pageRefresh={pageRefresh} setPageRefresh={setPageRefresh} />
             </div>

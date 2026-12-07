@@ -6,9 +6,15 @@ import LocationButton from '../../services/LocationButton';
 import { detectAndReverseGeocode } from '../../services/reverseGeocodeService';
 import LocationPickerModal from './LocationPickerModal';
 import Avatar from '@mui/material/Avatar';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import CssBaseline from '@mui/material/CssBaseline';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import TextField from '@mui/material/TextField';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -26,12 +32,16 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import Typography from '@mui/material/Typography';
 import Container from '@mui/material/Container';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { postData } from '../../services/FetchDjangoApiServices';
 import { useDispatch, useSelector } from 'react-redux';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
-const defaultTheme = createTheme();
+const defaultTheme = createTheme({
+  palette: {
+    primary: { main: '#0f172a' },
+  },
+});
 
 export default function UserAddressForm() {
   const user = useSelector((state) => state.user);
@@ -142,9 +152,25 @@ export default function UserAddressForm() {
     }
   };
 
-  const billingItems = trialDetails.billingItems || [];
+  const cartProduct = useSelector((state) => state.product) || {};
+  const fallbackBagItems = useMemo(() => Object.values(cartProduct).map((item) => {
+    const qty = Number(item?.qty || 1);
+    const unitPrice = Number(item?.offerprice > 0 ? item.offerprice : item?.price || 0);
+    return {
+      id: item?.productdetailsid || item?.id,
+      name: item?.productname || item?.name || 'Try Item',
+      brand: item?.brandname || item?.brand || '',
+      size: item?.size || '',
+      qty,
+      price: unitPrice * qty,
+    };
+  }), [cartProduct]);
+  const billingItems = trialDetails.billingItems?.length ? trialDetails.billingItems : fallbackBagItems;
+  const totalTryItemsCount = trialDetails.totalTryItems || billingItems.reduce((sum, item) => sum + Number(item?.qty || 1), 0);
+  const computedReferenceValue = trialDetails.referenceValue ?? billingItems.reduce((sum, item) => sum + Number(item?.price || 0), 0);
   const isFirstOrder = trialDetails.isFirstOrder !== false;
   const selectedAddress = selectedAddressIndex >= 0 ? addressList[selectedAddressIndex] : null;
+  const [confirmDeleteAddress, setConfirmDeleteAddress] = useState(null);
 
   // Calculate billing amount based on Delivery Mode & First Order status
   const currentTryFee = deliveryMode === 'emergency_sos' ? 99 : (isFirstOrder ? 0 : 49);
@@ -190,7 +216,6 @@ export default function UserAddressForm() {
     }
     if (pinLookup.checked && pinLookup.serviceable === false) {
       notify(`Doorstep trial is not currently serviceable in PIN code ${postcode}. Please enter a supported address.`, 'error');
-      return;
       return;
     }
 
@@ -263,10 +288,15 @@ export default function UserAddressForm() {
     }
   };
 
-  const handleDeleteAddress = async (event, addressItem) => {
+  const handleDeleteAddress = (event, addressItem) => {
     event.stopPropagation();
-    const confirmDelete = window.confirm('Delete this address?');
-    if (!confirmDelete) return;
+    setConfirmDeleteAddress(addressItem);
+  };
+
+  const confirmDeleteSavedAddress = async () => {
+    const addressItem = confirmDeleteAddress;
+    if (!addressItem) return;
+    setConfirmDeleteAddress(null);
 
     const result = await postData('address_delete', {
       id: addressItem.id,
@@ -279,7 +309,7 @@ export default function UserAddressForm() {
     });
 
     if (result && result.status) {
-      notify(result.message || 'Address deleted');
+      notify(result.message || 'Address deleted', 'success');
       fetchUserAddress();
       if (editingAddress && editingAddress.address === addressItem.address && editingAddress.postcode === addressItem.postcode) {
         setEditingAddress(null);
@@ -352,7 +382,7 @@ export default function UserAddressForm() {
           dispatch({ type: 'DELETE_PRODUCT', payLoad: [item.id] });
         });
 
-        navigate('/ordersuccess', {
+        navigate(`/ordersuccess?order=${encodeURIComponent(result.data.order_id)}`, {
           state: {
             billingAmount: result.data.try_fee,
             paymentMode: result.data.try_payment_mode,
@@ -380,7 +410,20 @@ export default function UserAddressForm() {
     <ThemeProvider theme={defaultTheme}>
       <Container component="main" maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
         <CssBaseline />
-        {feedback && <Typography role="status" sx={{ my: 2 }}>{feedback}</Typography>}
+        {feedback && <Alert severity="info" role="status" sx={{ my: 2 }}>{feedback}</Alert>}
+        {!billingItems.length && (
+          <Alert
+            severity="warning"
+            sx={{ my: 2 }}
+            action={
+              <Button component={Link} to="/mybagdisplay" color="inherit" size="small" sx={{ fontWeight: 700 }}>
+                Return to Try Bag
+              </Button>
+            }
+          >
+            Your Try Bag is empty. Add items and select a size before booking a home trial.
+          </Alert>
+        )}
         {selectedAddress && <LocationButton addressId={selectedAddress.id} />}
         <Typography sx={{ my: 2 }}>Try items at home before deciding. Once your purchase is finalized, returns and refunds are not available.</Typography>
         <Box sx={{ mb: 3 }}>
@@ -404,7 +447,7 @@ export default function UserAddressForm() {
             <Paper elevation={0} sx={{ p: { xs: 2, md: 3 }, borderRadius: 4, border: '1px solid #e5e7eb', bgcolor: '#ffffff' }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
                 <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 800, color: '#111827' }}>
+                  <Typography component="h2" variant="h6" sx={{ fontWeight: 800, color: '#111827' }}>
                     Saved Addresses
                   </Typography>
                   <Typography variant="body2" sx={{ color: '#6b7280' }}>
@@ -428,7 +471,16 @@ export default function UserAddressForm() {
                       <Paper
                         key={`${item.address}-${item.postcode}-${index}`}
                         elevation={0}
+                        role="radio"
+                        tabIndex={0}
+                        aria-checked={selectedAddressIndex === index}
                         onClick={() => setSelectedAddressIndex(index)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setSelectedAddressIndex(index);
+                          }
+                        }}
                         sx={{
                           p: 2,
                           borderRadius: 3,
@@ -471,6 +523,7 @@ export default function UserAddressForm() {
                               )}
                               <Stack direction="row" spacing={0.5} sx={{ mt: 1 }}>
                                 <IconButton
+                                  aria-label={`Edit address ${item.address || index + 1}`}
                                   size="small"
                                   onClick={(event) => handleStartEdit(event, item)}
                                   sx={{ border: '1px solid #dbe2ea' }}
@@ -478,6 +531,7 @@ export default function UserAddressForm() {
                                   <EditRoundedIcon fontSize="small" />
                                 </IconButton>
                                 <IconButton
+                                  aria-label={`Delete address ${item.address || index + 1}`}
                                   size="small"
                                   onClick={(event) => handleDeleteAddress(event, item)}
                                   sx={{ border: '1px solid #f5d0d0', color: '#b91c1c' }}
@@ -500,7 +554,7 @@ export default function UserAddressForm() {
               <Box component="form" noValidate onSubmit={handleSubmit}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 2 }}>
                   <Box>
-                    <Typography variant="h6" sx={{ fontWeight: 800, color: '#111827', mb: 0.5 }}>
+                    <Typography component="h2" variant="h6" sx={{ fontWeight: 800, color: '#111827', mb: 0.5 }}>
                       {editingAddress ? 'Edit Address' : 'Add New Address'}
                     </Typography>
                     <Typography variant="body2" sx={{ color: '#6b7280' }}>
@@ -564,7 +618,7 @@ export default function UserAddressForm() {
                     <Typography variant="body2" sx={{ fontWeight: 700, mb: 1, color: '#374151' }}>
                       Address Type (Location Safety Category)
                     </Typography>
-                    <Stack direction="row" spacing={1}>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                       {['Residential', 'Gated Society', 'Hostel/Commercial'].map((type) => (
                         <Button
                           key={type}
@@ -723,14 +777,23 @@ export default function UserAddressForm() {
 
           <Grid item xs={12} md={5}>
             <Paper elevation={0} sx={{ p: { xs: 2, md: 3 }, borderRadius: 4, border: '1px solid #e5e7eb', bgcolor: '#ffffff', position: { md: 'sticky' }, top: 24 }}>
-              <Typography variant="h6" sx={{ fontWeight: 800, color: '#111827', mb: 1 }}>
+              <Typography component="h2" variant="h6" sx={{ fontWeight: 800, color: '#111827', mb: 1 }}>
                 Select Delivery Mode
               </Typography>
 
               <Stack spacing={1.5} sx={{ mb: 3 }}>
                 <Paper
                   elevation={0}
+                  role="radio"
+                  tabIndex={0}
+                  aria-checked={deliveryMode === 'standard'}
                   onClick={() => setDeliveryMode('standard')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setDeliveryMode('standard');
+                    }
+                  }}
                   sx={{
                     p: 2,
                     borderRadius: 3,
@@ -744,8 +807,8 @@ export default function UserAddressForm() {
                       <Typography variant="body1" sx={{ fontWeight: 800, color: '#111827' }}>
                         🚚 Standard Try & Buy
                       </Typography>
-                      <Typography variant="caption" sx={{ color: '#6b7280' }}>
-                        Same-Day Batched Slot • ₹49 Upfront {isFirstOrder && '(FREE 1st Order)'}
+                      <Typography variant="caption" sx={{ color: '#475569' }}>
+                        Same-Day Batched Slot • ₹0 Upfront ({isFirstOrder ? 'FREE 1st Order' : '₹49 fee only if 0 items kept'})
                       </Typography>
                     </Box>
                     <Chip label={isFirstOrder ? 'FREE' : '₹49'} color="primary" size="small" sx={{ fontWeight: 800 }} />
@@ -756,7 +819,7 @@ export default function UserAddressForm() {
                       <Typography variant="caption" sx={{ fontWeight: 700, color: '#374151' }}>
                         Scheduled Delivery Date:
                       </Typography>
-                      <Stack direction="row" spacing={1} sx={{ mt: 0.5, mb: 1.5 }}>
+                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5, mb: 1.5 }}>
                         {[0, 1, 2].map((offset) => {
                           const d = new Date();
                           d.setDate(d.getDate() + offset);
@@ -768,7 +831,7 @@ export default function UserAddressForm() {
                               size="small"
                               variant={deliveryDate === iso ? 'contained' : 'outlined'}
                               onClick={(e) => { e.stopPropagation(); setDeliveryDate(iso); }}
-                              sx={{ fontSize: 11, fontWeight: 700, py: 0.5, bgcolor: deliveryDate === iso ? '#111827' : undefined }}
+                              sx={{ fontSize: 12, minHeight: 40, fontWeight: 700, py: 0.5, bgcolor: deliveryDate === iso ? '#111827' : undefined }}
                             >
                               {label}
                             </Button>
@@ -788,7 +851,7 @@ export default function UserAddressForm() {
                             size="small"
                             variant={deliverySlot === slot ? 'contained' : 'outlined'}
                             onClick={(e) => { e.stopPropagation(); setDeliverySlot(slot); }}
-                            sx={{ fontSize: 11, fontWeight: 700, py: 0.5, bgcolor: deliverySlot === slot ? '#111827' : undefined }}
+                            sx={{ fontSize: 12, minHeight: 40, fontWeight: 700, py: 0.5, bgcolor: deliverySlot === slot ? '#111827' : undefined }}
                           >
                             {slot}
                           </Button>
@@ -800,7 +863,16 @@ export default function UserAddressForm() {
 
                 <Paper
                   elevation={0}
+                  role="radio"
+                  tabIndex={0}
+                  aria-checked={deliveryMode === 'emergency_sos'}
                   onClick={() => setDeliveryMode('emergency_sos')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setDeliveryMode('emergency_sos');
+                    }
+                  }}
                   sx={{
                     p: 2,
                     borderRadius: 3,
@@ -818,7 +890,7 @@ export default function UserAddressForm() {
                         <Chip label="90-120 Min" size="small" color="error" sx={{ height: 20, fontSize: 10, fontWeight: 800 }} />
                       </Stack>
                       <Typography variant="caption" sx={{ color: '#991b1b' }}>
-                        Point-to-Point Priority Fleet • ₹99 Upfront (Strictly no discount)
+                        Point-to-Point Priority Fleet • ₹0 Upfront • ₹99 delivery fee if 0 items kept
                       </Typography>
                     </Box>
                     <Chip label="₹99" color="error" size="small" sx={{ fontWeight: 800 }} />
@@ -829,7 +901,7 @@ export default function UserAddressForm() {
               <Divider sx={{ my: 2 }} />
 
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-                <Typography variant="h6" sx={{ fontWeight: 800, color: '#111827' }}>
+                <Typography component="h2" variant="h6" sx={{ fontWeight: 800, color: '#111827' }}>
                   Order Summary
                 </Typography>
                 <Chip
@@ -841,30 +913,30 @@ export default function UserAddressForm() {
 
               <Stack spacing={1.2} sx={{ mb: 2 }}>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" sx={{ color: '#6b7280' }}>Try Items</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{trialDetails.totalTryItems || 0}</Typography>
+                  <Typography variant="body2" sx={{ color: '#475569' }}>Try Items</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{totalTryItemsCount}</Typography>
                 </Stack>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" sx={{ color: '#6b7280' }}>Reference Value</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>₹{trialDetails.referenceValue || 0}</Typography>
+                  <Typography variant="body2" sx={{ color: '#475569' }}>Reference Value</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>₹{computedReferenceValue}</Typography>
                 </Stack>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" sx={{ color: '#6b7280' }}>Upfront Payment</Typography>
+                  <Typography variant="body2" sx={{ color: '#475569' }}>Upfront Payment</Typography>
                   <Typography variant="body2" sx={{ fontWeight: 800, color: '#047857' }}>₹0 (No Prepaid Charges)</Typography>
                 </Stack>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" sx={{ color: '#6b7280' }}>Delivery Fee (if 0 items kept)</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700, color: '#b45309' }}>₹{currentTryFee} COD</Typography>
+                  <Typography variant="body2" sx={{ color: '#475569' }}>Delivery Fee (if 0 items kept)</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: '#b45309' }}>₹{currentTryFee} (Waived if you keep ≥1 item)</Typography>
                 </Stack>
               </Stack>
 
               <Box sx={{ mt: 2, mb: 2 }}>
                 <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: '#f0fdf4', border: '1px solid #bbf7d0' }}>
                   <Typography variant="body2" sx={{ fontWeight: 800, color: '#166534' }}>
-                    💵 100% Cash on Delivery (COD)
+                    Pay After Trial (Cash or UPI QR at Doorstep)
                   </Typography>
-                  <Typography variant="caption" sx={{ color: '#15803d' }}>
-                    No prepaid charges or online payment needed. Hand cash directly to the rider at your doorstep.
+                  <Typography variant="caption" sx={{ color: '#166534' }}>
+                    No prepaid charges needed. Try at home first, then pay for kept items via Cash or UPI QR.
                   </Typography>
                 </Paper>
               </Box>
@@ -895,11 +967,23 @@ export default function UserAddressForm() {
                 onClick={handlePlaceOrder}
                 disabled={submitting || !billingItems.length}
               >
-                Book Home Trial (Cash on Delivery)
+                Book Home Trial (Pay After Trial)
               </Button>
             </Paper>
           </Grid>
         </Grid>
+      <Dialog open={Boolean(confirmDeleteAddress)} onClose={() => setConfirmDeleteAddress(null)}>
+        <DialogTitle>Remove saved address?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {confirmDeleteAddress?.address ? `Delete "${confirmDeleteAddress.address}" from your saved addresses?` : 'Delete this saved address?'}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmDeleteAddress(null)}>Cancel</Button>
+          <Button color="error" variant="contained" onClick={confirmDeleteSavedAddress}>Delete</Button>
+        </DialogActions>
+      </Dialog>
       <LocationPickerModal
         open={pickerOpen}
         onClose={() => { setPickerOpen(false); setLocationCandidate(null); }}

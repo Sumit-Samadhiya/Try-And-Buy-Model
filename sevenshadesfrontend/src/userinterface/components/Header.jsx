@@ -21,7 +21,7 @@ import { catalogData, postData, getData } from '../../services/FetchDjangoApiSer
 const DrawerComponent = lazy(() => import('./DrawerComponent'));
 const MobileSearchOverlay = lazy(() => import('./MobileSearchOverlay'));
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 export default function Header() {
     const theme = useTheme();
@@ -233,9 +233,10 @@ export default function Header() {
                     )}
 
                     {/* Logo & Brand Name */}
-                    <div
-                        onClick={() => navigate('/home')}
-                        style={{ cursor: 'pointer', display: 'flex', alignItems: 'baseline', gap: 6 }}
+                    <Link
+                        to="/home"
+                        aria-label="Doordrape Home"
+                        style={{ cursor: 'pointer', display: 'flex', alignItems: 'baseline', gap: 6, textDecoration: 'none' }}
                     >
                         <Typography
                             variant="h6"
@@ -250,28 +251,20 @@ export default function Header() {
                         >
                             <BrandLogo light size={28} />
                         </Typography>
-                        {/* <span style={{
-                            fontSize: 10,
-                            fontWeight: 800,
-                            letterSpacing: '0.8px',
-                            color: '#a7f3d0',
-                            backgroundColor: 'rgba(16, 185, 129, 0.22)',
-                            border: '1px solid rgba(52, 211, 153, 0.35)',
-                            padding: '2px 7px',
-                            borderRadius: 4,
-                            textTransform: 'uppercase',
-                        }}>
-                            TRY & BUY
-                        </span> */}
-                    </div>
+                    </Link>
 
                     {/* Men / Women Switcher */}
                     {!sm_matches && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 28 }}>
                             <Button
                                 onClick={() => {
-                                    fetchAllSubCategory(menId);
-                                    navigate('/home');
+                                    const menCat = categories.find(c => c.maincategoryname?.toLowerCase() === 'men');
+                                    if (menCat) {
+                                        navigate('/productpage', { state: { products: menCat, pageView: 'MainCategoryComponent' } });
+                                    } else {
+                                        fetchAllSubCategory(menId);
+                                        navigate('/productpage?title=Men');
+                                    }
                                 }}
                                 onMouseOver={() => fetchAllSubCategory(menId)}
                                 sx={{
@@ -292,8 +285,13 @@ export default function Header() {
                             </Button>
                             <Button
                                 onClick={() => {
-                                    fetchAllSubCategory(womenId);
-                                    navigate('/home');
+                                    const womenCat = categories.find(c => c.maincategoryname?.toLowerCase() === 'women');
+                                    if (womenCat) {
+                                        navigate('/productpage', { state: { products: womenCat, pageView: 'MainCategoryComponent' } });
+                                    } else {
+                                        fetchAllSubCategory(womenId);
+                                        navigate('/productpage?title=Women');
+                                    }
                                 }}
                                 onMouseOver={() => fetchAllSubCategory(womenId)}
                                 sx={{

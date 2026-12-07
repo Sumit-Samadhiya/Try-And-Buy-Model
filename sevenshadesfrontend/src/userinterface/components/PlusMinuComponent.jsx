@@ -99,7 +99,7 @@ export default function PlusMinusComponent(props) {
                   onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f1f5f9'}
                   onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                   onClick={handleMinus}
-                  aria-label="-"
+                  aria-label="Remove item from Try Bag"
                >
                   -
                </button>
@@ -130,7 +130,7 @@ export default function PlusMinusComponent(props) {
                   }}
                   onClick={handlePlus}
                   disabled={props.disableIncrement}
-                  aria-label="+"
+                  aria-label="Add item to Try Bag"
                >
                   +
                </button>

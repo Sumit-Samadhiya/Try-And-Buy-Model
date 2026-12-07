@@ -614,8 +614,12 @@ body:has([aria-label="Cookie consent banner"]) .drapey {
     .drapey,
     .drapey * {
         animation: none !important;
-        transition: none !important;
+        transition: opacity 150ms ease !important;
     }
+}
+
+.drapey--quiet .drapey-copy {
+    pointer-events: none;
 }
 
 /* One short hop between resting positions; speech remains steady and readable. */

@@ -3,15 +3,22 @@ import { CancelTrialButton } from '../../services/TrialInventoryControls';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
+import Header from '../components/Header';
 import {
   Alert,
   Avatar,
   Badge,
   Box,
   Button,
+  ButtonBase,
   Chip,
   CircularProgress,
   Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   InputAdornment,
   Divider,
   FormControlLabel,
@@ -117,6 +124,11 @@ export default function ProfilePage() {
   const [detectingProfileLocation, setDetectingProfileLocation] = useState(false);
   const [profilePickerOpen, setProfilePickerOpen] = useState(false);
   const [profileLocationCandidate, setProfileLocationCandidate] = useState(null);
+  const [profileBanner, setProfileBanner] = useState({ open: false, message: '', severity: 'info' });
+  const [confirmDialog, setConfirmDialog] = useState({ open: false, title: '', body: '', confirmLabel: 'Confirm', onConfirm: null });
+  const notifyProfile = useCallback((message, severity = 'info') => {
+    setProfileBanner({ open: true, message: String(message || ''), severity });
+  }, []);
 
   const handleDetectProfileLocation = async () => {
     try {
@@ -125,7 +137,7 @@ export default function ProfilePage() {
       setProfileLocationCandidate(info);
       setProfilePickerOpen(true);
     } catch (err) {
-      alert(err.message || 'Unable to detect location.');
+      notifyProfile(err.message || 'Unable to detect location.', 'error');
     } finally {
       setDetectingProfileLocation(false);
     }
@@ -228,8 +240,7 @@ export default function ProfilePage() {
   const seenStatusMap = useRef(new Map());
   const initialLoadDone = useRef(false);
 
-  // Filter out purged order
-  const filterDeleted = (list) => (list || []).filter((item) => !item?.try_order?.order_id?.includes('B8A58EAE81CE4A5CB74B'));
+  const filterDeleted = (list) => list || [];
 
   // Load saved notifications & settings
   useEffect(() => {
@@ -585,9 +596,16 @@ export default function ProfilePage() {
   };
 
   const clearAllNotifications = () => {
-    if (window.confirm('Clear all notifications history?')) {
-      saveNotifications([]);
-    }
+    setConfirmDialog({
+      open: true,
+      title: 'Clear notification history?',
+      body: 'This will remove all stored notifications from this device.',
+      confirmLabel: 'Clear All',
+      onConfirm: () => {
+        saveNotifications([]);
+        setConfirmDialog((prev) => ({ ...prev, open: false }));
+      },
+    });
   };
 
   const markSingleAsRead = (id) => {
@@ -671,13 +689,12 @@ export default function ProfilePage() {
 
   const handleAddressSave = async () => {
     if (!addressForm.address || !addressForm.city || !addressForm.postcode || !addressForm.country || !addressForm.address_type) {
-      alert('Please fill all address fields.');
+      notifyProfile('Please fill all address fields.', 'warning');
       return;
     }
 
     if (addressPinLookup.checked && addressPinLookup.serviceable === false) {
-      alert(`Doorstep trial is not currently serviceable in PIN code ${addressForm.postcode}. Please enter a supported address.`);
-      return;
+      notifyProfile(`Doorstep trial is not currently serviceable in PIN code ${addressForm.postcode}. Please enter a supported address.`, 'error');
       return;
     }
 
@@ -718,41 +735,48 @@ export default function ProfilePage() {
     }
 
     if (result && result.status) {
-      alert(result.message || 'Address saved successfully');
+      notifyProfile(result.message || 'Address saved successfully', 'success');
       setAddressForm({ country: 'India', address: '', city: '', postcode: '', address_type: 'Residential' });
       setEditingAddress(null);
       setAddressPinLookup({ loading: false, checked: false, serviceable: null, message: '', areas: [], zoneName: '' });
       fetchUserAddress();
     } else {
-      alert(result?.message || 'Unable to save address');
+      notifyProfile(result?.message || 'Unable to save address', 'error');
     }
   };
 
-  const handleAddressDelete = async (item) => {
-    const ok = window.confirm('Delete this address?');
-    if (!ok) return;
+  const handleAddressDelete = (item) => {
+    setConfirmDialog({
+      open: true,
+      title: 'Delete saved address?',
+      body: item?.address ? `Delete "${item.address}" from your saved addresses?` : 'Delete this saved address?',
+      confirmLabel: 'Delete',
+      onConfirm: async () => {
+        setConfirmDialog((prev) => ({ ...prev, open: false }));
+        const result = await postData('address_delete', {
+          id: item.id,
+          address_id: item.id,
+          mobile: userData.mobileno,
+          old_address: item.address,
+          old_city: item.city,
+          old_postcode: item.postcode,
+          old_country: item.country,
+        });
 
-    const result = await postData('address_delete', {
-      id: item.id,
-      address_id: item.id,
-      mobile: userData.mobileno,
-      old_address: item.address,
-      old_city: item.city,
-      old_postcode: item.postcode,
-      old_country: item.country,
+        if (result && result.status) {
+          notifyProfile('Address removed.', 'success');
+          fetchUserAddress();
+        } else {
+          notifyProfile(result?.message || 'Unable to delete address', 'error');
+        }
+      },
     });
-
-    if (result && result.status) {
-      fetchUserAddress();
-    } else {
-      alert(result?.message || 'Unable to delete address');
-    }
   };
 
   const handleReviewAdd = async () => {
     const targetVariantId = reviewForm.product_details_id;
     if (!targetVariantId || !reviewForm.rating || !reviewForm.review) {
-      alert('Please select a purchased product, rating (1-5) and review text.');
+      notifyProfile('Please select a purchased product, rating (1-5) and review text.', 'warning');
       return;
     }
 
@@ -763,7 +787,7 @@ export default function ProfilePage() {
     });
 
     if (result && result.status) {
-      alert(result.message || 'Review submitted successfully');
+      notifyProfile(result.message || 'Review submitted successfully', 'success');
       const selectedItem = purchasedVariants.find((p) => p.id === Number(targetVariantId));
       const savedReview = {
         id: `RVW-${Date.now()}`,
@@ -778,7 +802,7 @@ export default function ProfilePage() {
       localStorage.setItem(reviewKey, JSON.stringify(next));
       setReviewForm({ product_details_id: '', product: '', rating: '', review: '' });
     } else {
-      alert(result?.message || 'Unable to submit review. (Reviews are available for purchased and finalized orders)');
+      notifyProfile(result?.message || 'Unable to submit review. (Reviews are available for purchased and finalized orders)', 'error');
     }
   };
 
@@ -804,7 +828,7 @@ export default function ProfilePage() {
   const handleLogout = async () => {
     const result = await logout();
     if (!result.status) {
-      alert(result.message);
+      notifyProfile(result.message || 'Unable to logout.', 'error');
       return;
     }
     dispatch({ type: 'CLEAR_USER' });
@@ -813,41 +837,54 @@ export default function ProfilePage() {
 
   if (!userData?.mobileno) {
     return (
-      <Container maxWidth="sm" sx={{ py: 6 }}>
-        <Paper elevation={3} sx={{ p: 4, borderRadius: 3, textAlign: 'center', border: '1px solid #e2e8f0' }}>
-          <Avatar sx={{ width: 64, height: 64, mx: 'auto', mb: 2, bgcolor: '#064e3b' }}>
-            <PersonOutlineIcon sx={{ fontSize: 36, color: '#fff' }} />
-          </Avatar>
-          <Typography variant="h5" sx={{ fontWeight: 800, color: '#0f172a' }}>
-            Customer Profile
-          </Typography>
-          <Typography sx={{ mt: 1, color: '#64748b' }}>
-            Please login to access your Try & Buy orders, real-time alerts, and profile preferences.
-          </Typography>
-          <Button
-            variant="contained"
-            sx={{
-              mt: 3,
-              px: 4,
-              py: 1.2,
-              bgcolor: '#064e3b',
-              fontWeight: 700,
-              borderRadius: 2,
-              '&:hover': { bgcolor: '#043629' },
-            }}
-            onClick={() => navigate('/signindisplay')}
-          >
-            Login to Doordrape
-          </Button>
-        </Paper>
-      </Container>
+      <Box sx={{ minHeight: '100vh', bgcolor: '#f8fafc' }}>
+        <Header />
+        <Container maxWidth="sm" sx={{ py: 6 }}>
+          <Paper elevation={3} sx={{ p: 4, borderRadius: 3, textAlign: 'center', border: '1px solid #e2e8f0' }}>
+            <Avatar sx={{ width: 64, height: 64, mx: 'auto', mb: 2, bgcolor: '#064e3b' }}>
+              <PersonOutlineIcon sx={{ fontSize: 36, color: '#fff' }} />
+            </Avatar>
+            <Typography component="h1" variant="h5" sx={{ fontWeight: 800, color: '#0f172a' }}>
+              Customer Profile
+            </Typography>
+            <Typography sx={{ mt: 1, color: '#475569' }}>
+              Please login to access your Try & Buy orders, real-time alerts, and profile preferences.
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="center" sx={{ mt: 3 }}>
+              <Button
+                variant="contained"
+                sx={{
+                  px: 4,
+                  py: 1.2,
+                  bgcolor: '#064e3b',
+                  fontWeight: 700,
+                  borderRadius: 2,
+                  '&:hover': { bgcolor: '#043629' },
+                }}
+                onClick={() => navigate('/signindisplay')}
+              >
+                Login to Doordrape
+              </Button>
+              <Button
+                variant="outlined"
+                sx={{ px: 3, py: 1.2, borderColor: '#0f172a', color: '#0f172a', fontWeight: 700, borderRadius: 2 }}
+                onClick={() => navigate('/home')}
+              >
+                Back to Store
+              </Button>
+            </Stack>
+          </Paper>
+        </Container>
+      </Box>
     );
   }
 
   const userInitials = `${userData.fname?.charAt(0) || ''}${userData.lname?.charAt(0) || ''}`.toUpperCase() || 'DD';
 
   return (
-    <Container maxWidth="lg" sx={{ py: 4 }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: '#f8fafc' }}>
+      <Header />
+      <Container maxWidth="lg" sx={{ py: 4 }}>
       {/* REAL-TIME IN-APP TOAST SNACKBAR */}
       <Snackbar
         open={toastAlert.open}
@@ -887,7 +924,7 @@ export default function ProfilePage() {
                   {toastAlert.actionLabel || 'View'}
                 </Button>
               )}
-              <IconButton size="small" color="inherit" onClick={() => setToastAlert((prev) => ({ ...prev, open: false }))}>
+              <IconButton size="small" color="inherit" aria-label="Dismiss notification" onClick={() => setToastAlert((prev) => ({ ...prev, open: false }))}>
                 <CloseIcon fontSize="small" />
               </IconButton>
             </Stack>
@@ -945,14 +982,14 @@ export default function ProfilePage() {
               </Avatar>
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Stack direction="row" spacing={1} alignItems="center">
-                  <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.2, noWrap: true }}>
+                  <Typography component="h1" variant="h6" noWrap sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
                     {userData.fname} {userData.lname}
                   </Typography>
                 </Stack>
-                <Typography variant="body2" sx={{ color: '#64748b', mt: 0.5, fontWeight: 500 }}>
+                <Typography variant="body2" sx={{ color: '#475569', mt: 0.5, fontWeight: 500 }}>
                   📱 +91 {userData.mobileno}
                 </Typography>
-                <Typography variant="caption" sx={{ color: '#94a3b8', display: 'block', noWrap: true }}>
+                <Typography variant="caption" noWrap sx={{ color: '#64748b', display: 'block' }}>
                   ✉️ {userData.emailid || 'No email attached'}
                 </Typography>
               </Box>
@@ -987,12 +1024,16 @@ export default function ProfilePage() {
             <Grid container spacing={1}>
               <Grid item xs={6}>
                 <Paper
+                  component={ButtonBase}
                   variant="outlined"
                   sx={{
+                    width: '100%',
+                    display: 'block',
                     p: 1.2,
                     borderRadius: 2,
                     textAlign: 'center',
                     bgcolor: '#fff',
+                    border: '1px solid #e2e8f0',
                     cursor: 'pointer',
                     '&:hover': { borderColor: '#10b981' },
                   }}
@@ -1001,20 +1042,23 @@ export default function ProfilePage() {
                   <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>
                     {stats.orders}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600 }}>
                     📦 Orders
                   </Typography>
                 </Paper>
               </Grid>
               <Grid item xs={6}>
                 <Paper
+                  component={ButtonBase}
                   variant="outlined"
                   sx={{
+                    width: '100%',
+                    display: 'block',
                     p: 1.2,
                     borderRadius: 2,
                     textAlign: 'center',
                     bgcolor: stats.unreadNotifs > 0 ? '#ecfdf5' : '#fff',
-                    borderColor: stats.unreadNotifs > 0 ? '#10b981' : '#e2e8f0',
+                    border: `1px solid ${stats.unreadNotifs > 0 ? '#10b981' : '#e2e8f0'}`,
                     cursor: 'pointer',
                     '&:hover': { borderColor: '#10b981' },
                   }}
@@ -1023,19 +1067,23 @@ export default function ProfilePage() {
                   <Typography variant="h6" sx={{ fontWeight: 800, color: stats.unreadNotifs > 0 ? '#065f46' : '#0f172a', lineHeight: 1 }}>
                     {stats.unreadNotifs > 0 ? `${stats.unreadNotifs} New` : stats.notifications}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: stats.unreadNotifs > 0 ? '#059669' : '#64748b', fontWeight: 600 }}>
+                  <Typography variant="caption" sx={{ color: stats.unreadNotifs > 0 ? '#065f46' : '#475569', fontWeight: 600 }}>
                     🔔 Alerts
                   </Typography>
                 </Paper>
               </Grid>
               <Grid item xs={6}>
                 <Paper
+                  component={ButtonBase}
                   variant="outlined"
                   sx={{
+                    width: '100%',
+                    display: 'block',
                     p: 1.2,
                     borderRadius: 2,
                     textAlign: 'center',
                     bgcolor: '#fff',
+                    border: '1px solid #e2e8f0',
                     cursor: 'pointer',
                     '&:hover': { borderColor: '#10b981' },
                   }}
@@ -1044,19 +1092,23 @@ export default function ProfilePage() {
                   <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>
                     {stats.addresses}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600 }}>
                     📍 Addresses
                   </Typography>
                 </Paper>
               </Grid>
               <Grid item xs={6}>
                 <Paper
+                  component={ButtonBase}
                   variant="outlined"
                   sx={{
+                    width: '100%',
+                    display: 'block',
                     p: 1.2,
                     borderRadius: 2,
                     textAlign: 'center',
                     bgcolor: '#fff',
+                    border: '1px solid #e2e8f0',
                     cursor: 'pointer',
                     '&:hover': { borderColor: '#10b981' },
                   }}
@@ -1065,7 +1117,7 @@ export default function ProfilePage() {
                   <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>
                     {stats.reviews}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600 }}>
                     ⭐ Reviews
                   </Typography>
                 </Paper>
@@ -1790,6 +1842,7 @@ export default function ProfilePage() {
                         </Box>
                         <Stack direction="row" spacing={1}>
                           <IconButton
+                            aria-label={`Edit address ${item.address || ''}`}
                             size="small"
                             onClick={() => {
                               setEditingAddress(item);
@@ -1811,7 +1864,7 @@ export default function ProfilePage() {
                           >
                             <EditRoundedIcon fontSize="small" />
                           </IconButton>
-                          <IconButton size="small" onClick={() => handleAddressDelete(item)}>
+                          <IconButton aria-label={`Delete address ${item.address || ''}`} size="small" onClick={() => handleAddressDelete(item)}>
                             <DeleteOutlineRoundedIcon fontSize="small" />
                           </IconButton>
                         </Stack>
@@ -2297,8 +2350,8 @@ export default function ProfilePage() {
                       <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 700, display: 'block' }}>
                         Doorstep Try & Buy Policy
                       </Typography>
-                      <Typography variant="body1" sx={{ fontWeight: 700, color: '#059669' }}>
-                        100% Cash On Delivery (COD) Only
+                      <Typography variant="body1" sx={{ fontWeight: 700, color: '#047857' }}>
+                        Pay After Trial (Cash or UPI QR at Doorstep)
                       </Typography>
                     </Grid>
                   </Grid>
@@ -2353,6 +2406,34 @@ export default function ProfilePage() {
           />
         </Suspense>
       )}
-    </Container>
+      <Snackbar
+        open={profileBanner.open}
+        autoHideDuration={5000}
+        onClose={() => setProfileBanner((prev) => ({ ...prev, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity={profileBanner.severity}
+          onClose={() => setProfileBanner((prev) => ({ ...prev, open: false }))}
+          sx={{ width: '100%' }}
+        >
+          {profileBanner.message}
+        </Alert>
+      </Snackbar>
+      <Dialog
+        open={confirmDialog.open}
+        onClose={() => setConfirmDialog((prev) => ({ ...prev, open: false }))}
+      >
+        <DialogTitle>{confirmDialog.title}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{confirmDialog.body}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmDialog((prev) => ({ ...prev, open: false }))}>Cancel</Button>
+          <Button color="error" variant="contained" onClick={() => confirmDialog.onConfirm?.()}>{confirmDialog.confirmLabel || 'Confirm'}</Button>
+        </DialogActions>
+      </Dialog>
+      </Container>
+    </Box>
   );
 }

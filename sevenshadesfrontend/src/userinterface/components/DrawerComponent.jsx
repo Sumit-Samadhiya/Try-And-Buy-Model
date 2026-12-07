@@ -14,7 +14,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import LoginIcon from '@mui/icons-material/Login';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import imageUrl from '../../services/imageUrl';
-import { getData, logout } from '../../services/FetchDjangoApiServices';
+import { catalogData, getData, logout } from '../../services/FetchDjangoApiServices';
 import './DrawerComponent.css';
 
 export default function DrawerComponent({ open, setOpen }) {
@@ -30,7 +30,8 @@ export default function DrawerComponent({ open, setOpen }) {
 
     useEffect(() => {
         let isMounted = true;
-        getData('user_main_category_list').then((result) => {
+        const loadCategories = typeof catalogData === 'function' ? catalogData : getData;
+        loadCategories('user_maincategory_list').then((result) => {
             if (isMounted && result && result.status && Array.isArray(result.data)) {
                 setCategories(result.data);
             }
@@ -73,9 +74,8 @@ export default function DrawerComponent({ open, setOpen }) {
         navigate('/home');
     };
 
-    const userInitial = userData?.customername
-        ? userData.customername.trim()[0].toUpperCase()
-        : 'U';
+    const displayName = [userData?.fname, userData?.lname].filter(Boolean).join(' ').trim() || userData?.customername || '';
+    const userInitial = displayName ? displayName[0].toUpperCase() : 'U';
 
     return (
         <Drawer
@@ -111,7 +111,7 @@ export default function DrawerComponent({ open, setOpen }) {
                                 <div className="drawer-user-avatar">{userInitial}</div>
                                 <div className="drawer-user-text">
                                     <p className="drawer-user-name">
-                                        {userData.customername || 'Valued Customer'}
+                                        {displayName || 'Valued Customer'}
                                     </p>
                                     <p className="drawer-user-sub">
                                         {userData.mobileno ? `+91 ${userData.mobileno}` : 'Verified Account'}

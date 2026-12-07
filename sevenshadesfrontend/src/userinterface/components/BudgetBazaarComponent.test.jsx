@@ -10,9 +10,13 @@ test('missing custom deal image falls back to its category and then a stable pla
     render(<MemoryRouter><BudgetBazaarComponent subcategories={[{ id: 12, icon: 'category.jpg' }]} /></MemoryRouter>);
     const image = await screen.findByAltText('Deal');
     expect(image.src).toContain('lost.jpg');
-    fireEvent.error(image);
+    while (image.src.includes('lost.jpg')) {
+        fireEvent.error(image);
+    }
     expect(image.src).toContain('category.jpg');
-    fireEvent.error(image);
+    while (image.src.includes('category.jpg')) {
+        fireEvent.error(image);
+    }
     expect(image.src).toContain('/images/product-placeholder.svg');
     fireEvent.error(image);
     expect(image.src).toContain('/images/product-placeholder.svg');

@@ -76,7 +76,7 @@ export default function BudgetBazaarComponent({ subcategories = [], initialDeals
                 </div>
             </div>
 
-            <div className={`bbz-grid ${adminDeals.length <= 4 ? 'bbz-grid-4' : ''}`}>
+            <div className={`bbz-grid ${adminDeals.length >= 4 ? 'bbz-grid-4' : ''}`}>
                 {adminDeals.map((item, idx) => {
                     const displayLabel = item.title || 'Special Deal';
                     const priceTag = item.price_tag || 'Value Deal';

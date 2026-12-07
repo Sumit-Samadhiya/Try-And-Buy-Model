@@ -4,20 +4,28 @@ import DynamicCardImage from './DynamicCardImage';
 import './ProductByCategory.css';
 import { Link, useNavigate } from 'react-router-dom';
 
+const SIZE_ORDER = { xxs: 1, xs: 2, s: 3, m: 4, l: 5, xl: 6, xxl: 7, '2xl': 7, xxxl: 8, '3xl': 8, 'free size': 9 };
+const sortSizes = (list = []) => [...list].sort((a, b) => {
+    const ka = SIZE_ORDER[String(a || '').trim().toLowerCase()];
+    const kb = SIZE_ORDER[String(b || '').trim().toLowerCase()];
+    if (ka && kb) return ka - kb;
+    if (ka) return -1;
+    if (kb) return 1;
+    return String(a).localeCompare(String(b));
+});
+
 export function ProductCard({ item, productIndex = 0, onNavigate, isWishlisted, onToggleWishlist }) {
     const isUnavailable = item.is_available === false || item.variants_count === 0;
     const hasDiscount = item.min_offerprice > 0 && item.min_price > item.min_offerprice;
     const discountPercent = hasDiscount
         ? Math.round(((item.min_price - item.min_offerprice) / item.min_price) * 100)
         : 0;
+    const orderedSizes = sortSizes(item.available_sizes || []);
 
     return (
-        <div
+        <article
             onClick={() => onNavigate(item)}
             className="pbc-product-card"
-            role="link"
-            tabIndex={0}
-            onKeyDown={event => { if (event.key === 'Enter') onNavigate(item); }}
             data-prefetch-product={item.id}
             onMouseEnter={() => prefetchProduct(item)}
             onFocus={() => prefetchProduct(item)}
@@ -94,15 +102,15 @@ export function ProductCard({ item, productIndex = 0, onNavigate, isWishlisted, 
                         </div>
                     ) : <span />}
 
-                    {item.available_sizes && item.available_sizes.length > 0 && (
+                    {orderedSizes.length > 0 && (
                         <div className="pbc-sizes-list">
-                            {item.available_sizes.slice(0, 4).map((sz) => (
+                            {orderedSizes.slice(0, 4).map((sz) => (
                                 <span key={sz} className="pbc-size-chip">
                                     {sz}
                                 </span>
                             ))}
-                            {item.available_sizes.length > 4 && (
-                                <span className="pbc-size-chip">+{item.available_sizes.length - 4}</span>
+                            {orderedSizes.length > 4 && (
+                                <span className="pbc-size-chip">+{orderedSizes.length - 4}</span>
                             )}
                         </div>
                     )}
@@ -143,10 +151,10 @@ export function ProductCard({ item, productIndex = 0, onNavigate, isWishlisted, 
                         onNavigate(item);
                     }}
                 >
-                    Select & Try at Home
+                    Select &amp; Try at Home
                 </button>
             </div>
-        </div>
+        </article>
     );
 }
 

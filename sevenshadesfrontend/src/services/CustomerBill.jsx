@@ -196,22 +196,22 @@ export default function CustomerBill({ orderId }) {
               </Typography>
               <Stack spacing={1}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', color: '#334155' }}>
-                  <Typography>Items Total: ₹{final.items_total}</Typography>
+                  <Typography>Items Total</Typography>
                   <Typography sx={{ fontWeight: 600 }}>₹{final.items_total}</Typography>
                 </Box>
 
                 {final.wallet_credit > 0 && (
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', color: '#047857' }}>
-                    <Typography>Prepaid Trial Fee Credit: ₹{final.wallet_credit}</Typography>
+                    <Typography>Prepaid Trial Fee Credit</Typography>
                     <Typography sx={{ fontWeight: 600 }}>-₹{final.wallet_credit}</Typography>
                   </Box>
                 )}
 
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px' }}>
                   {final.selected_items_count > 0 ? (
-                    <Typography sx={{ color: '#047857', fontWeight: 600 }}>Doorstep Delivery Charge: FREE (Waived on purchase)</Typography>
+                    <Typography sx={{ color: '#047857', fontWeight: 600 }}>Doorstep Delivery Charge (Waived on purchase)</Typography>
                   ) : (
-                    <Typography sx={{ color: '#b45309', fontWeight: 600 }}>Doorstep Delivery Charge (COD): ₹{final.final_payable}</Typography>
+                    <Typography sx={{ color: '#b45309', fontWeight: 600 }}>Doorstep Delivery Charge</Typography>
                   )}
                   <Typography sx={{ fontWeight: 600, color: final.selected_items_count > 0 ? '#047857' : '#b45309' }}>
                     {final.selected_items_count > 0 ? 'FREE' : `₹${final.final_payable}`}
@@ -220,12 +220,12 @@ export default function CustomerBill({ orderId }) {
 
                 <Divider sx={{ my: 1 }} />
 
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Typography variant="h6" sx={{ mt: 1, fontWeight: 800, color: '#0f172a' }}>
-                    Total Cash Payable: ₹{final.final_payable}
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <Typography component="h2" variant="h6" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                    Total Payable: ₹{final.final_payable}
                   </Typography>
                   <Chip
-                    label="Cash / UPI at Doorstep"
+                    label="Cash or UPI at Doorstep"
                     size="small"
                     sx={{ bgcolor: '#d1fae5', color: '#065f46', fontWeight: 700, fontSize: 11 }}
                   />
@@ -383,7 +383,7 @@ export default function CustomerBill({ orderId }) {
             ) : (
               <Stack spacing={1}>
                 <Alert severity="success" sx={{ borderRadius: 2 }}>
-                  Selection Submitted. Payment Mode: <strong>{paymentMode === 'upi' ? 'Dynamic UPI QR' : 'Cash on Delivery (COD)'}</strong>.
+                  Selection Submitted. Payment Mode: <strong>{paymentMode === 'upi' ? 'Dynamic UPI QR' : 'Cash to Rider'}</strong>.
                 </Alert>
                 <Alert severity="warning" sx={{ borderRadius: 2 }}>
                   {paymentMode === 'upi' ? (

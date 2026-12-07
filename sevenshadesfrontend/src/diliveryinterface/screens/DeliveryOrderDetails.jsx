@@ -159,7 +159,7 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                         variant="outlined"
                         onClick={() => {
                           const dest = `${data?.try_order?.address_text || ''}, ${data?.try_order?.city || ''}`;
-                          window.open(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`, '_blank');
+                          window.open(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`, '_blank', 'noopener,noreferrer');
                         }}
                         sx={{
                           color: '#38bdf8',
@@ -332,8 +332,12 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                         ? 'Customer approved this bill in their app. Collect payment below.'
                         : 'Waiting for customer in-app approval on their phone...'}
                     </Alert>
-                    <Typography sx={{ color: '#94a3b8' }}>
-                      Payment Mode: <strong style={{ color: '#f8fafc' }}>Cash on Delivery (COD Only)</strong> · Status: {final.payment_status}
+                    <Typography sx={{ color: '#cbd5e1' }}>
+                      Payment Mode:{' '}
+                      <strong style={{ color: '#f8fafc' }}>
+                        {final.payment_mode === 'upi' ? 'Dynamic UPI QR' : 'Cash on Delivery (COD)'}
+                      </strong>{' '}
+                      · Status: {final.payment_status}
                     </Typography>
                     {final.payment_status !== 'paid' && (
                       <Button
@@ -345,13 +349,15 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                           action('final_payment_update', {
                             order_id: taskId,
                             bill_revision: final.bill_revision,
-                            payment_mode: 'cash',
+                            payment_mode: final.payment_mode === 'upi' ? 'upi' : 'cash',
                             payment_status: 'paid',
                           })
                         }
                         sx={{ py: 1.4, fontWeight: 800, borderRadius: 2.5, bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' } }}
                       >
-                        Confirm ₹{final.final_payable} Cash Physically Received
+                        {final.payment_mode === 'upi'
+                          ? `Confirm ₹${final.final_payable} UPI Payment Received`
+                          : `Confirm ₹${final.final_payable} Cash Physically Received`}
                       </Button>
                     )}
                   </Stack>
@@ -359,18 +365,30 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
               )}
 
               {final && pendingReturns.length > 0 && (
-                <Paper sx={{ p: 2.5 }}>
-                  <Typography variant="h6">Collect unpurchased items</Typography>
-                  <Typography>After customer approval, confirm each item physically received from the customer.</Typography>
+                <Paper sx={{ p: 2.5, borderRadius: 3, bgcolor: 'rgba(30, 41, 59, 0.85)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#f8fafc' }}>
+                  <Typography variant="h6" sx={{ fontWeight: 800, color: '#f8fafc' }}>Collect unpurchased items</Typography>
+                  <Typography sx={{ color: '#cbd5e1', mt: 0.5 }}>After customer approval, confirm each item physically received from the customer.</Typography>
                   {pendingReturns.map(item => (
                     <Stack key={item.id} spacing={1} sx={{ mt: 2 }}>
-                      <Typography>{item.product_name} · {item.size} · {item.color}</Typography>
-                      {['Good', 'Damaged'].map(condition => (
-                        <Button key={condition} disabled={busy || !!loadError || !data.customer_approved || dirty.current}
-                          onClick={() => action('process_return', { try_order_item_id: item.id, condition })}>
-                          Confirm {item.product_name} {item.size} {item.color} collected — {condition}
-                        </Button>
-                      ))}
+                      <Typography sx={{ fontWeight: 700, color: '#e2e8f0' }}>{item.product_name} · {item.size} · {item.color}</Typography>
+                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                        {['Good', 'Damaged'].map(condition => (
+                          <Button
+                            key={condition}
+                            variant="outlined"
+                            disabled={busy || !!loadError || !data.customer_approved || dirty.current}
+                            onClick={() => action('process_return', { try_order_item_id: item.id, condition })}
+                            sx={{
+                              color: condition === 'Damaged' ? '#fca5a5' : '#6ee7b7',
+                              borderColor: condition === 'Damaged' ? 'rgba(248, 113, 113, 0.4)' : 'rgba(52, 211, 153, 0.4)',
+                              fontWeight: 700,
+                              textTransform: 'none',
+                            }}
+                          >
+                            Confirm {item.product_name} {item.size} {item.color} collected — {condition}
+                          </Button>
+                        ))}
+                      </Stack>
                     </Stack>
                   ))}
                 </Paper>

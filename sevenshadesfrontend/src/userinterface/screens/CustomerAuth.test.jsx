@@ -263,8 +263,6 @@ test('reset sends new password with WhatsApp OTP verification', async () => {
 
   show('reset');
   fill(/Mobile number/, '9000000091');
-  fill(/New password/, 'Fresh-password!429');
-  fill(/Confirm password/, 'Fresh-password!429');
 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: /Get OTP on WhatsApp/i }));
@@ -275,6 +273,8 @@ test('reset sends new password with WhatsApp OTP verification', async () => {
     purpose: 'reset'
   });
 
+  fill(/New password/, 'Fresh-password!429');
+  fill(/Confirm password/, 'Fresh-password!429');
   fill(/WhatsApp OTP/, '998877');
 
   await act(async () => {
@@ -323,8 +323,6 @@ test('shows error when unregistered mobile tries to reset password', async () =>
 
   show('reset');
   fill(/Mobile number/, '9998887776');
-  fill(/New password/, 'SecretPass123!');
-  fill(/Confirm password/, 'SecretPass123!');
 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: /Get OTP on WhatsApp/i }));

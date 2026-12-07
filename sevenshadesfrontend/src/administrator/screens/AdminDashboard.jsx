@@ -71,6 +71,7 @@ export default function AdminDashboard() {
   const navigate = useNavigate(), location = useLocation();
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  const [logoutError, setLogoutError] = useState('');
 
   useOrderEvents(event => {
     if (['order_created', 'trial_payment_captured'].includes(event.reason)) setNotice(event.order_id);
@@ -261,14 +262,21 @@ export default function AdminDashboard() {
                 '&:hover': { borderColor: '#ef4444', color: '#ef4444', bgcolor: 'rgba(239, 68, 68, 0.05)' },
               }}
               onClick={async () => {
+                setLogoutError('');
                 const result = await logout();
                 if (result.status) navigate('/adminlogin');
-                else setNotice(result.message);
+                else setLogoutError(result.message || 'Unable to sign out right now.');
               }}
             >
               Sign out
             </Button>
           </Toolbar>
+
+          {logoutError && (
+            <Alert severity="error" onClose={() => setLogoutError('')} sx={{ borderRadius: 0 }}>
+              {logoutError}
+            </Alert>
+          )}
 
           {notice && (
             <Button

@@ -9,7 +9,7 @@ const NAUGHTY_TIPS = [
   'Psst! Ek secret bataun? Pehle ghar par mirror ke samne 15 minute aaram se try karo! 🪞😎',
   'Confused ho? 2 sizes order karo, jo fit aaye wahi rakhna, dusra rider le jayega! 😉',
   'Arey suno! Zero advance payment! Kapda dil ko bhaaye, tabhi paise dena! 💸💖',
-  'Superfast 30 se 45 minutes me rider bhaiya ghar aayenge, ready rehna trial ke liye! 🛵💨',
+  'Superfast 90 se 120 minutes me SOS trial rider ghar aayenge, ready rehna trial ke liye! 🛵💨',
   'Koi fitting issue? Instant return bina kisi sawal ke! Riders bohot friendly hain! 🤝',
   'Ek secret bataun? Try & Buy model sirf smart shoppers use karte hain, jaise aap! 😉✨',
   'Aap mujhe ungli se pakad kar screen par kahi bhi ghumma sakte ho! Masti! 🎈',
@@ -42,11 +42,11 @@ export function guidePosition(scroll, width, height, bubbleHeight = 98) {
   return { x, y: safeY, below, offset: left - x, tail: clamp(x + size / 2 - left, 18, bubbleWidth - 18) };
 }
 
-export default function DrapeyMascot({ routeKey = 'home', greetingMessage = greeting }) {
+export default function DrapeyMascot({ routeKey = 'home', greetingMessage = greeting, autoQuiet = false }) {
   const [reduced, setReduced] = useState(false);
   const [message, setMessage] = useState(greetingMessage);
-  const [typed, setTyped] = useState('');
-  const [phase, setPhase] = useState('thinking');
+  const [typed, setTyped] = useState(autoQuiet ? greetingMessage : '');
+  const [phase, setPhase] = useState(autoQuiet ? 'quiet' : 'thinking');
   const [replay, setReplay] = useState(0);
   const [sleepy, setSleepy] = useState(false);
   const [position, setPosition] = useState(() => guidePosition(0, window.innerWidth, window.innerHeight));
@@ -158,11 +158,13 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
         const next = guidePosition(window.scrollY, window.innerWidth, window.innerHeight, bubble.current?.offsetHeight || 98);
         if (!['home', '/', '/home'].includes(routeKey)) {
           const mobile = window.innerWidth <= 600;
-          next.x = mobile ? window.innerWidth - 70 : 24;
-          next.y = Math.max(150, window.innerHeight - (mobile ? 170 : 100));
+          const size = mobile ? 54 : 64;
+          const bubbleWidth = Math.min(mobile ? 230 : 270, window.innerWidth - 24);
+          next.x = Math.max(12, window.innerWidth - size - (mobile ? 12 : 20));
+          next.y = Math.max(140, window.innerHeight - size - (mobile ? 14 : 20));
           next.below = false;
-          next.offset = mobile ? -176 : 0;
-          next.tail = mobile ? 200 : 32;
+          next.offset = -(bubbleWidth - size);
+          next.tail = Math.max(18, bubbleWidth - Math.round(size / 2));
         }
         setPosition(old => Object.keys(next).every(key => old[key] === next[key]) ? old : next);
       });
@@ -182,11 +184,16 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
     };
   }, [routeKey, greetingMessage, rageState, specialAction]);
 
+  const autoQuietRef = useRef(autoQuiet);
+  autoQuietRef.current = autoQuiet;
+  const forceSpeakRef = useRef(false);
+
   useEffect(() => {
     const feedback = event => {
       const detail = event.detail;
       if (!detail || typeof detail.message !== 'string' || !detail.message.trim()) return;
 
+      forceSpeakRef.current = true;
       const actionTone = detail.tone || 'info';
       setSleepy(false);
       setTone(actionTone);
@@ -219,6 +226,12 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
   useEffect(() => {
     let typing;
     dismissed.current = false;
+    if (autoQuietRef.current && !forceSpeakRef.current) {
+      setTyped(message);
+      setPhase('quiet');
+      return undefined;
+    }
+    forceSpeakRef.current = false;
     setTyped(reduced ? message : '');
     setPhase(reduced ? 'speaking' : 'thinking');
     clearTimeout(hideTimerRef.current);
@@ -539,6 +552,8 @@ export default function DrapeyMascot({ routeKey = 'home', greetingMessage = gree
           specialAction ? `drapey-copy--${specialAction}` : ''
         }`}
         aria-hidden={phase === 'quiet'}
+        onClick={() => { dismissed.current = true; setPhase('quiet'); }}
+        title="Tap to minimize"
         onMouseEnter={handleBubbleMouseEnter}
         onMouseLeave={handleBubbleMouseLeave}
       >

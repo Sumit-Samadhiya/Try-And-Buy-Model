@@ -67,10 +67,11 @@
     font-weight: 500;
 }
 
-/* Grid: Balanced layout (4-in-a-row for 4 deals, 2x2 on mobile) */
+/* Grid: Balanced layout (4-in-a-row for 4 deals, capped cleanly when fewer deals exist) */
 .bbz-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(220px, 320px));
+    justify-content: center;
     gap: 16px;
     width: 100%;
     box-sizing: border-box;

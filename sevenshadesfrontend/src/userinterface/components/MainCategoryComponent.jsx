@@ -21,10 +21,18 @@ export default function MainCategoryComponent(props) {
             return (
                 <div
                     key={item.id}
+                    role="link"
+                    tabIndex={0}
                     onMouseEnter={() => prefetchCategory(item.id, false)}
                     onFocus={() => prefetchCategory(item.id, false)}
                     onTouchStart={() => prefetchCategory(item.id, false)}
                     onClick={() => handleClick(item)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleClick(item);
+                        }
+                    }}
                     style={{
                         flex: '1 1 0',
                         minWidth: 0,
@@ -55,7 +63,7 @@ export default function MainCategoryComponent(props) {
                         <img
                             width={480}
                             height={600}
-                            {...responsiveImage(item.icon, '(max-width: 600px) 50vw, 40vw')}
+                            {...responsiveImage(item.icon, '(max-width: 600px) 50vw, 40vw', false, [320, 480, 640])}
                             alt={`${item.maincategoryname || 'Fashion'} collection - Doorstep Try & Buy`}
                             loading="lazy"
                             decoding="async"
@@ -108,25 +116,24 @@ export default function MainCategoryComponent(props) {
                             </p>
                         )}
 
-                        <button
-                            type="button"
+                        <span
                             className="btn-cta-primary"
                             style={{
+                                display: 'inline-flex',
+                                justifyContent: 'center',
+                                alignItems: 'center',
                                 width: '100%',
                                 marginTop: 'auto',
                                 padding: sm_matches ? '8px 6px' : '12px 20px',
                                 fontSize: sm_matches ? '12px' : '14px',
                                 fontWeight: 700,
                                 borderRadius: sm_matches ? '8px' : '10px',
-                                whiteSpace: 'nowrap'
-                            }}
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                handleClick(item);
+                                whiteSpace: 'nowrap',
+                                boxSizing: 'border-box',
                             }}
                         >
                             Shop {item.maincategoryname} &rarr;
-                        </button>
+                        </span>
                     </div>
                 </div>
             );

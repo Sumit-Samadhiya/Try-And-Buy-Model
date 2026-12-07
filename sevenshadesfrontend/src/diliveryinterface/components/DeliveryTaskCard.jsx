@@ -43,7 +43,7 @@ export default function DeliveryTaskCard({ task, onStatusChange, onOpenDetails }
       <Typography variant="body2" sx={{ color: '#94a3b8' }}>{task.customerPhone}</Typography>
       <Typography variant="body2" sx={{ mt: 0.8, color: '#cbd5e1' }}>📍 {task.address}</Typography>
       <Typography variant="body2" sx={{ color: '#94a3b8', mt: 0.8 }}>⏱️ Slot: {task.slot}</Typography>
-      <Typography variant="body2" sx={{ color: '#34d399', fontWeight: 600 }}>{task.trialType} • Fee: Rs {task.feeAmount}</Typography>
+      <Typography variant="body2" sx={{ color: '#34d399', fontWeight: 600 }}>{task.trialType} • Fee: ₹{task.feeAmount}</Typography>
       <Typography variant="body2" sx={{ mt: 0.8, fontWeight: 700, color: '#94a3b8' }}>Garments</Typography>
       <Typography variant="body2" sx={{ color: '#cbd5e1' }}>{task.items.map((item) => item.name).join(', ')}</Typography>
 
@@ -52,7 +52,7 @@ export default function DeliveryTaskCard({ task, onStatusChange, onOpenDetails }
           size="small"
           variant="outlined"
           sx={{ color: '#cbd5e1', borderColor: 'rgba(255, 255, 255, 0.2)' }}
-          component="a"
+          component={phone ? 'a' : 'button'}
           href={phone ? `tel:${phone}` : undefined}
           disabled={!phone}
         >

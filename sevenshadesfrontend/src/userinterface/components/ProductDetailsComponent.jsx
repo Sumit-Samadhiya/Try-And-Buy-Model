@@ -17,11 +17,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
-import InputLabel from '@mui/material/InputLabel';
-import MenuItem from '@mui/material/MenuItem';
-import FormControl from '@mui/material/FormControl';
 import PlusMinusComponent from './PlusMinuComponent'
-import Select from '@mui/material/Select';
 import Rating from '@mui/material/Rating';
 const RecommendedProducts = lazy(() => import('./RecommendedProducts'));
 
@@ -359,8 +355,8 @@ export default function ProductDetailsComponent(props) {
         if (product && product.productid) {
             return (
                 <div style={styles.details}>
-                    <div style={styles.brandName}>{product.brandid?.brandname}</div>
-                    <div style={styles.productName}>{product.productid?.productname}</div>
+                    <div className="pdp-brand-heading">{product.brandid?.brandname}</div>
+                    <h1 className="pdp-title">{product.productid?.productname}</h1>
                     {product.description && (
                         <div style={{ fontSize: '14px', color: '#6b7280', marginTop: '4px' }}>
                             {product.description}
@@ -533,26 +529,6 @@ export default function ProductDetailsComponent(props) {
                         </div>
                     </div>
 
-                    {/* QUICK SELECT DROPDOWN (Accessible & backwards compatible) */}
-                    <div style={{ marginTop: '16px' }}>
-                        <FormControl variant="standard" sx={{ minWidth: 200 }}>
-                            <InputLabel id="demo-simple-select-standard-label">All Available Variants</InputLabel>
-                            <Select
-                                labelId="demo-simple-select-standard-label"
-                                id="demo-simple-select-standard"
-                                value={index}
-                                onChange={handleSizeChange}
-                                label="Variant"
-                            >
-                                {(props.productList || []).map((variant, variantIndex) => (
-                                    <MenuItem key={variant.id} value={variantIndex} disabled={variant.qty < 1 || !variant.size}>
-                                        {variant.size} / {variant.color}{variant.qty < 1 ? ' — Out of stock' : ''}
-                                    </MenuItem>
-                                ))}
-                            </Select>
-                        </FormControl>
-                    </div>
-
                     {/* TRY BAG STATUS BADGE */}
                     {bagItems[product.id]?.qty >= 1 && (
                         <div style={{
@@ -591,7 +567,7 @@ export default function ProductDetailsComponent(props) {
                         <div className="pdp-guarantee-item">
                             <span style={{ fontSize: 18, flexShrink: 0, lineHeight: 1 }}>💵</span>
                             <div>
-                                <strong>Cash on Delivery:</strong> Retained items ka price pay karein. Zero-purchase orders par applicable trial fee lag sakti hai; unselected items rider ko turant return karein.
+                                <strong>Pay After Trial (Cash or UPI):</strong> Pay at doorstep only for items you keep; hand unpurchased items directly back to the rider. First standard trial is free; ₹49/₹99 fee applies only if 0 items are kept.
                             </div>
                         </div>
                     </div>

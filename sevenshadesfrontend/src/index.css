@@ -3,8 +3,6 @@
    Standardized 8px Grid • Neutral Palette • Production-Ready Hierarchy
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
-
 :root {
   /* ------------------------------------------------------------------------
      1. Color Palette (Neutral Canvas + Crisp Text + Single Dark CTA Accent)
@@ -73,6 +71,7 @@
   /* ------------------------------------------------------------------------
      3. Unified Corner Radii (Strict 5-step system, keeps radii under 6)
      ------------------------------------------------------------------------ */
+  --radius-xs: 4px;       /* Inline tags */
   --radius-sm: 6px;       /* Badges, micro tags */
   --radius-md: 10px;      /* Buttons, text fields, interactive elements */
   --radius-lg: 16px;      /* Cards, product wrappers */

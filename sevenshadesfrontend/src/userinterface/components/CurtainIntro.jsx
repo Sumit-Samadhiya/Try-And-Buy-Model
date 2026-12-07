@@ -22,7 +22,7 @@ const STORY_STEPS = [
   {
     tag: '03 · ZERO COMPROMISE',
     title: 'Keep Only What You Love',
-    desc: 'Pay cash or online only for what fits. Instant returns on the spot.',
+    desc: 'Pay cash or UPI QR only for what fits. Instant returns on the spot.',
   },
 ];
 
@@ -48,12 +48,12 @@ export default function CurtainIntro({ ready = false, minDuration = 1800, maxDur
     };
   }, [minDuration, maxDuration]);
 
-  // Cycle through the 3 couture storylines every 1750ms
+  // Advance story card cleanly after the minimum dwell window if still loading
   useEffect(() => {
     if (phase !== 'loading') return undefined;
     const interval = setInterval(() => {
       setActiveStory(prev => (prev + 1) % STORY_STEPS.length);
-    }, 1750);
+    }, 2200);
     return () => clearInterval(interval);
   }, [phase]);
 

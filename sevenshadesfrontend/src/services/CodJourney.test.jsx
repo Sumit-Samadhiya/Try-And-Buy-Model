@@ -57,7 +57,8 @@ test('rider bill passes to customer approval, cash collection, returns and recei
   panel.unmount();
   panel = render(<CustomerBill orderId="COD1" />);
   const approve = await screen.findByRole('button', { name: /Approve Selection & Pay ₹500/ });
-  expect(screen.getByText('Items Total: ₹500')).toBeInTheDocument();
+  expect(screen.getByText('Items Total')).toBeInTheDocument();
+  expect(screen.getByText('Total Payable: ₹500')).toBeInTheDocument();
   await act(async () => { fireEvent.click(approve); });
   expect(screen.queryByRole('link', { name: 'Download Payment Receipt' })).not.toBeInTheDocument();
   panel.unmount();

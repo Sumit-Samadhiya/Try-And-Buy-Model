@@ -75,7 +75,7 @@ export default function TermsAndConditions() {
                                     <li><b>Trial Item Limit:</b> Customers may reserve up to four (4) apparel items per trial order across different sizes, styles, or colors.</li>
                                     <li><b>15-Minute Trial Window:</b> Upon delivery partner arrival at your designated residential address, a 15-minute trial window begins. Customers are encouraged to try garments in the comfort of their home.</li>
                                     <li><b>Instant Rejection / Handback:</b> Unselected garments that do not fit or meet your expectations must be handed back immediately to the rider partner in their original condition.</li>
-                                    <li><b>Immediate Settlement:</b> You pay only for the garments you decide to keep via UPI, Card, or Cash on Delivery (COD).</li>
+                                    <li><b>Immediate Settlement:</b> You pay only for the garments you decide to keep via Cash or UPI QR at your doorstep.</li>
                                 </ul>
                             </section>
 

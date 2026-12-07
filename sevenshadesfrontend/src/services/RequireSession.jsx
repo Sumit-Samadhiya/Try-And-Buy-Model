@@ -50,7 +50,7 @@ export default function RequireSession({ role, children }) {
           phone: result.data.phone, zone: result.data.zone,
         }));
         setStatus('allowed');
-      } else if (result.status === false && (!result.httpStatus || result.httpStatus === 401 || result.httpStatus === 403 || result.role)) {
+      } else if ((result.status && result.role !== role) || (result.status === false && (!result.httpStatus || result.httpStatus === 401 || result.httpStatus === 403 || result.role))) {
         activeVerifiedSession = { role: null, timestamp: 0, data: null };
         setStatus('denied');
       }

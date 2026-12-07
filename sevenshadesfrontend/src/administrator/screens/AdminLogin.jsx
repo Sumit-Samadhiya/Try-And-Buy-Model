@@ -25,7 +25,7 @@ import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
 
 function Copyright(props) {
   return (
-    <Typography variant="body2" sx={{ color: '#94a3b8' }} align="center" {...props}>
+    <Typography variant="body2" sx={{ color: '#cbd5e1' }} align="center" {...props}>
       {'Copyright © '}
       <Link color="inherit" href="https://doordrape.com/">
         doordrape.com
@@ -232,15 +232,14 @@ export default function AdminLogin() {
                     mb: 1.5,
                     py: 1.5,
                     borderRadius: 2.5,
-                    bgcolor: '#10b981',
+                    bgcolor: '#047857',
                     color: '#ffffff',
                     fontWeight: 800,
                     fontSize: '1rem',
                     textTransform: 'none',
-                    boxShadow: '0 10px 25px -5px rgba(16, 185, 129, 0.45)',
-                    '&:hover': { bgcolor: '#059669' },
+                    boxShadow: '0 10px 25px -5px rgba(4, 120, 87, 0.45)',
+                    '&:hover': { bgcolor: '#065f46' },
                   }}
-                  onClick={handleSubmit}
                 >
                   {loading ? <CircularProgress size={24} sx={{ color: '#ffffff' }} /> : 'Sign In'}
                 </Button>

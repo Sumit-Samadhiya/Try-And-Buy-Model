@@ -16,6 +16,7 @@ export default function MyBag(props) {
     const dispatch = useDispatch();
     const navigate = useNavigate();
     const [previousOrders, setPreviousOrders] = useState(0);
+    const [bagNotice, setBagNotice] = useState('');
 
     useEffect(() => {
         const fetchUserOrderCount = async () => {
@@ -54,18 +55,20 @@ export default function MyBag(props) {
         const totalWithoutCurrent = totalTryItems - ((product.qty || 0) > 0 ? 1 : 0);
 
         if (totalWithoutCurrent + normalizedValue > 4) {
+            setBagNotice('Maximum 4 items allowed per Try Bag booking.');
+            drapeyFeedback('Maximum 4 items allowed in your Try Bag.', 'info');
             return;
         }
-
-        product.qty = normalizedValue;
+        setBagNotice('');
+        const updatedProduct = { ...product, qty: normalizedValue };
 
         if (normalizedValue >= 1) {
-            dispatch({ type: "ADD_PRODUCT", payLoad: [product.id, product] });
-            trackAddToCart(product);
+            dispatch({ type: "ADD_PRODUCT", payLoad: [updatedProduct.id, updatedProduct] });
+            trackAddToCart(updatedProduct);
             drapeyFeedback('YAAHOOO! 🎉 Bag updated! Looking sharp! 🛍️', 'add_to_cart');
         } else {
-            dispatch({ type: "DELETE_PRODUCT", payLoad: [product.id] });
-            trackRemoveFromCart(product);
+            dispatch({ type: "DELETE_PRODUCT", payLoad: [updatedProduct.id] });
+            trackRemoveFromCart(updatedProduct);
         }
 
         props.setPageRefresh(!props.pageRefresh);
@@ -73,10 +76,12 @@ export default function MyBag(props) {
 
     const handleScheduleTry = () => {
         if (!billingItems.length || billingItems.some(item => !item.size)) {
-            drapeyFeedback("Please select a size for each product before checkout.", "error");
-            alert("Please select a size for each product before checkout.");
+            const msg = "Please select a size for each product before checkout.";
+            setBagNotice(msg);
+            drapeyFeedback(msg, "error");
             return;
         }
+        setBagNotice('');
         trackCheckoutStep('initiate_try_order', { total_items: totalTryItems, payable: payableAmount });
         const trialDetails = {
             payableAmount,
@@ -140,8 +145,9 @@ export default function MyBag(props) {
             <div className="payment-summary">
                 <div>
                     <h2>Trial Summary</h2>
-                    <p className="summary-subtitle">Try Cart captures trial intent, Main Cart captures final purchase</p>
+                    <p className="summary-subtitle">Select up to 4 styles for a 15-minute doorstep trial with ₹0 upfront.</p>
                 </div>
+                {bagNotice && <Alert severity="warning" style={{ marginBottom: 10 }}>{bagNotice}</Alert>}
                 <div className="summary-row">
                     <div><h3>Try Items:</h3></div>
                     <div><h3>{totalTryItems} / 4</h3></div>
@@ -151,41 +157,14 @@ export default function MyBag(props) {
                     <div><h3>₹{referenceValue}</h3></div>
                 </div>
                 <div className="summary-row">
-                    <div><h3>First Try:</h3></div>
-                    <div><h3>Free</h3></div>
-                </div>
-                <div className="summary-row">
-                    <div><h3>Repeat Try Fee:</h3></div>
-                    <div><h3>₹49</h3></div>
-                </div>
-                <div className="summary-row">
-                    <div><h3>Wallet Credit:</h3></div>
-                    <div><h3>On purchase</h3></div>
+                    <div><h3>{isFirstOrder ? 'First Standard Trial:' : 'Trial Fee (if 0 kept):'}</h3></div>
+                    <div><h3>{isFirstOrder ? 'Free' : '₹49 (SOS ₹99)'}</h3></div>
                 </div>
                 <div className="summary-row">
                     <div><h3>Upfront Payment:</h3></div>
-                    <div><h3>₹0 (Cash on Delivery)</h3></div>
+                    <div><h3>₹0 (Cash or UPI at Doorstep)</h3></div>
                 </div>
-                <div className="billing-items-wrap">
-                    <div className="trial-title">Items In This Billing</div>
-                    {billingItems.map((item) => (
-                        <div key={item.id} className="billing-item-row">
-                            <div>
-                                <div className="billing-item-name">{item.name}</div>
-                                <div className="billing-item-meta">{item.brand} • Qty {item.qty}</div>
-                            </div>
-                            <div className="billing-item-price">₹{item.price}</div>
-                        </div>
-                    ))}
-                </div>
-                <hr className="divider" />
-                <Alert severity="info" style={{ marginTop: 10 }}>
-                    Delivery timing confirmation ke liye order place karne ke baad aapko call aayega.
-                </Alert>
-                <Alert severity="success" style={{ marginTop: 10 }}>
-                    No prepaid charge. Retained items ka bill doorstep par pay karein. Agar koi item retain nahi hota, applicable trial fee (first standard order ₹0, later standard ₹49, SOS ₹99) collect hogi.
-                </Alert>
-                <div className="checkout-button">
+                <div className="checkout-button" style={{ marginTop: 12, marginBottom: 12 }}>
                     <Button
                         onClick={handleScheduleTry}
                         variant="contained"
@@ -209,6 +188,22 @@ export default function MyBag(props) {
                         Proceed To Address &rarr;
                     </Button>
                 </div>
+                <div className="billing-items-wrap">
+                    <div className="trial-title">Items In This Trial</div>
+                    {billingItems.map((item) => (
+                        <div key={item.id} className="billing-item-row">
+                            <div>
+                                <div className="billing-item-name">{item.name}</div>
+                                <div className="billing-item-meta">{item.brand} • Size {item.size}</div>
+                            </div>
+                            <div className="billing-item-price">₹{item.price}</div>
+                        </div>
+                    ))}
+                </div>
+                <hr className="divider" />
+                <Alert severity="success" style={{ marginTop: 10 }}>
+                    No prepaid charge. Pay Cash or UPI QR at doorstep only for kept items (delivery timing confirmed by call).
+                </Alert>
             </div>
         );
     };

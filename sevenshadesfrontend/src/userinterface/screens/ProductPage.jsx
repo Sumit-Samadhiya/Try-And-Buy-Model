@@ -7,7 +7,17 @@ import CatalogSkeleton from "../components/CatalogSkeleton";
 import ProductByCategory from "../components/ProductByCategory";
 import Footer from "../components/Footer";
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+
+const SIZE_SORT_ORDER = { xxs: 1, xs: 2, s: 3, m: 4, l: 5, xl: 6, xxl: 7, '2xl': 7, xxxl: 8, '3xl': 8, 'free size': 9 };
+const compareSizes = (a, b) => {
+    const ka = SIZE_SORT_ORDER[String(a || '').trim().toLowerCase()];
+    const kb = SIZE_SORT_ORDER[String(b || '').trim().toLowerCase()];
+    if (ka && kb) return ka - kb;
+    if (ka) return -1;
+    if (kb) return 1;
+    return String(a).localeCompare(String(b));
+};
 
 const effectivePriceOf = (item) => {
     const offer = Number(item?.min_offerprice || item?.offerprice || 0);
@@ -56,7 +66,14 @@ export default function ProductPage(props) {
     const [selectedBrand, setSelectedBrand] = useState('');
     const [savedOnly, setSavedOnly] = useState(false);
     const [showTopBtn, setShowTopBtn] = useState(false);
+    const [showMobileFilters, setShowMobileFilters] = useState(false);
+    const [isCompactViewport, setIsCompactViewport] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 768);
     const { isWishlisted, wishlist } = useWishlist();
+    useEffect(() => {
+        const onResize = () => setIsCompactViewport(window.innerWidth <= 768);
+        window.addEventListener('resize', onResize, { passive: true });
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
     const requestVersion = useRef(0);
     useEffect(() => {
         if (!location.search && location.state?.pageView) navigate(collectionUrl(location.state), { replace: true });
@@ -176,7 +193,7 @@ export default function ProductPage(props) {
                 if (s) sizes.add(String(s));
             });
         });
-        return Array.from(sizes).slice(0, 8);
+        return Array.from(sizes).sort(compareSizes).slice(0, 8);
     }, [productList]);
 
     const availableBrands = useMemo(() => {
@@ -247,7 +264,7 @@ export default function ProductPage(props) {
                     gap: 6
                 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#64748b' }}>
-                        <span style={{ cursor: 'pointer' }} onClick={() => navigate('/home')}>Home</span>
+                        <Link to="/home" style={{ color: '#475569', textDecoration: 'none', fontWeight: 500 }}>Home</Link>
                         <span>/</span>
                         <span style={{ color: '#0f172a', fontWeight: 600 }}>{getTitle()}</span>
                     </div>
@@ -283,10 +300,31 @@ export default function ProductPage(props) {
                         flexDirection: 'column',
                         gap: 8,
                     }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', scrollbarWidth: 'none' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6, whiteSpace: 'nowrap' }}>
                                 Sort:
                             </span>
+                            {isCompactViewport && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMobileFilters((v) => !v)}
+                                    aria-expanded={showMobileFilters}
+                                    style={{
+                                        whiteSpace: 'nowrap',
+                                        padding: '6px 12px',
+                                        minHeight: 36,
+                                        borderRadius: 999,
+                                        border: showMobileFilters || hasFilters ? '1px solid #0f172a' : '1px solid #cbd5e1',
+                                        backgroundColor: showMobileFilters || hasFilters ? '#0f172a' : '#f8fafc',
+                                        color: showMobileFilters || hasFilters ? '#ffffff' : '#0f172a',
+                                        fontSize: 12.5,
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    {showMobileFilters ? 'Hide Filters' : 'Filters'}
+                                </button>
+                            )}
                             {[
                                 { id: 'relevance', label: 'Relevance' },
                                 { id: 'price_asc', label: 'Price: Low to High' },
@@ -318,6 +356,7 @@ export default function ProductPage(props) {
                             })}
                         </div>
 
+                        {(!isCompactViewport || showMobileFilters) && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <button
                                 type="button"
@@ -442,6 +481,7 @@ export default function ProductPage(props) {
                                 </button>
                             )}
                         </div>
+                        )}
                     </div>
                 </div>
             )}
@@ -463,8 +503,8 @@ export default function ProductPage(props) {
                     onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
                     style={{
                         position: 'fixed',
-                        bottom: 84,
-                        left: 18,
+                        bottom: 92,
+                        right: 18,
                         zIndex: 40,
                         padding: '10px 14px',
                         borderRadius: 999,

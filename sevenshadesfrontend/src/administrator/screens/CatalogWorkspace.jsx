@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, ButtonGroup, Chip, Dialog, DialogContent, DialogTitle, Divider, FormControlLabel, Grid, IconButton, LinearProgress, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonGroup, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, Grid, IconButton, LinearProgress, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
-import Swal from 'sweetalert2';
 import { getData, postData, downloadAdminFile } from '../../services/FetchDjangoApiServices';
 import { validateFields } from '../../services/validation';
 import imageUrl from '../../services/imageUrl';
@@ -930,14 +929,6 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
     setSelected(null);
     setCreatingVariantFor(null);
     setCreatingNew(null);
-    Swal.fire({
-      title: 'Saved!',
-      text: finalMsg,
-      icon: 'success',
-      confirmButtonText: 'OK',
-      confirmButtonColor: '#064e3b',
-      timer: 3000,
-    });
     load();
   };
 
@@ -1016,7 +1007,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
         <>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ mb: (isIntakeTab || isShowcaseTab) ? 0 : 2 }}>
-              <ButtonGroup size="small">
+              <ButtonGroup size="small" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
                 <Button
                   variant={activeTab === 'products' ? 'contained' : 'outlined'}
                   onClick={() => { setActiveTab('products'); setPage(0); }}
@@ -1286,14 +1277,16 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
       <Dialog open={!!deleting} onClose={() => !removing && setDeleting(null)}>
         <DialogTitle>Delete this {deletingIsVariant ? 'variant' : 'product'}?</DialogTitle>
         <DialogContent>
-          <Typography mb={2}>
+          <Typography>
             {deletingIsVariant
               ? 'This cannot be undone. Deleting this variant removes only this variant (variants reserved in an active order cannot be deleted).'
               : 'This cannot be undone. Deleting this product will also delete all of its variants (unless reserved in an active order).'}
           </Typography>
-          <Button color="error" disabled={removing} onClick={remove}>Confirm delete</Button>
-          <Button disabled={removing} onClick={() => setDeleting(null)}>Cancel</Button>
         </DialogContent>
+        <DialogActions>
+          <Button disabled={removing} onClick={() => setDeleting(null)}>Cancel</Button>
+          <Button color="error" variant="contained" disabled={removing} onClick={remove}>Confirm delete</Button>
+        </DialogActions>
       </Dialog>
     </Stack>
   );

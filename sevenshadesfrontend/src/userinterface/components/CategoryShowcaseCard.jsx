@@ -10,7 +10,12 @@ function ShowcaseItemCard({ item, index, badgeText, subtext, maintext, effective
             onMouseEnter={() => prefetchProduct(item)}
             onFocus={() => prefetchProduct(item)}
             onTouchStart={() => prefetchProduct(item)}
-            onKeyDown={event => { if (event.key === 'Enter') onItemClick?.(item); }}
+            onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onItemClick?.(item);
+                }
+            }}
             onClick={() => onItemClick && onItemClick(item)}
             role="button"
             tabIndex={0}

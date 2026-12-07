@@ -58,12 +58,12 @@ test('choosing another catalog variant changes the ID and size added to the bag'
   const state = store();
   postData.mockResolvedValue({ status: false });
   render(<Provider store={state}><MemoryRouter><ProductDetailsComponent productList={[variant, { ...variant, id: 8, size: 'XL', color: 'Black' }]} setPageRefresh={() => {}} /></MemoryRouter></Provider>);
-  fireEvent.mouseDown(screen.getByRole('combobox'));
-  fireEvent.click(await screen.findByRole('option', { name: 'XL / Black' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Black' }));
+  fireEvent.click(screen.getByRole('button', { name: 'XL' }));
   fireEvent.click(screen.getByRole('button', { name: 'Add to Try Bag' }));
   expect(state.getState().product[8]).toMatchObject({ id: 8, selectedSize: 'XL', qty: 1 });
   expect(state.getState().product[7]).toBeUndefined();
-  expect(screen.getByRole('button', { name: '+' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Add item to Try Bag' })).toBeDisabled();
 });
 
 test('out of stock variant cannot be added', () => {

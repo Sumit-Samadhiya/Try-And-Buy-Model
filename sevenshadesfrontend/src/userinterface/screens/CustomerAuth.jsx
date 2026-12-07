@@ -204,20 +204,6 @@ export default function CustomerAuth({ kind = 'login' }) {
         setErrors(errs);
         return;
       }
-    } else if (reset) {
-      const errs = {};
-      if (!form.password) {
-        errs.password = 'New password is required.';
-      } else if (form.password.length < 8) {
-        errs.password = 'Password must be at least 8 characters.';
-      }
-      if (form.password !== form.confirm_password) {
-        errs.confirm_password = 'Passwords do not match.';
-      }
-      if (Object.keys(errs).length) {
-        setErrors(errs);
-        return;
-      }
     }
 
     try {
@@ -256,6 +242,22 @@ export default function CustomerAuth({ kind = 'login' }) {
       return;
     }
 
+    if (reset) {
+      const errs = {};
+      if (!form.password) {
+        errs.password = 'New password is required.';
+      } else if (form.password.length < 8) {
+        errs.password = 'Password must be at least 8 characters.';
+      }
+      if (form.password !== form.confirm_password) {
+        errs.confirm_password = 'Passwords do not match.';
+      }
+      if (Object.keys(errs).length) {
+        setErrors(errs);
+        return;
+      }
+    }
+
     try {
       const purpose = signup ? 'signup' : 'reset';
       const payload = {
@@ -280,15 +282,6 @@ export default function CustomerAuth({ kind = 'login' }) {
         setResult(res || { message: 'Verification failed. Please check the code and try again.' });
         return;
       }
-
-      Swal.fire({
-        icon: 'success',
-        title: signup ? 'Welcome to Doordrape!' : 'Password updated!',
-        text: signup ? 'Account created successfully. Signing you in…' : 'Your password has been reset. Signing you in…',
-        timer: 1500,
-        showConfirmButton: false,
-        timerProgressBar: true
-      });
 
       drapeyFeedback('You’re signed in! Let’s find your next favourite outfit.', 'success');
       clearCachedAccounts();
@@ -478,15 +471,15 @@ export default function CustomerAuth({ kind = 'login' }) {
               inputProps: { maxLength: 70 }
             })}
 
-            {(signup || reset || method === 'password') && (
+            {(signup || (reset && !!challenge) || method === 'password') && (
               passwordField('password', reset ? 'New password' : 'Password', {
                 placeholder: 'At least 8 characters'
               })
             )}
 
-            {(signup || reset) && (
+            {(signup || (reset && !!challenge)) && (
               <>
-                <Typography variant="caption" sx={{ color: '#64748b', mt: -1, display: 'block' }}>
+                <Typography variant="caption" sx={{ color: '#475569', mt: -1, display: 'block' }}>
                   Use 8–128 characters. Avoid common or numeric-only passwords.
                 </Typography>
                 {passwordField('confirm_password', 'Confirm password', {
@@ -547,7 +540,7 @@ export default function CustomerAuth({ kind = 'login' }) {
               disabled={busy || (expired && !!challenge)}
               startIcon={isWhatsApp && !challenge ? <WhatsApp /> : null}
               sx={{
-                bgcolor: isWhatsApp ? '#25d366' : '#064e3b',
+                bgcolor: isWhatsApp ? '#047857' : '#064e3b',
                 color: '#ffffff',
                 borderRadius: 2.5,
                 py: 1.5,
@@ -555,9 +548,9 @@ export default function CustomerAuth({ kind = 'login' }) {
                 fontWeight: 700,
                 textTransform: 'none',
                 boxShadow: isWhatsApp
-                  ? '0 4px 14px rgba(37, 211, 102, 0.35)'
+                  ? '0 4px 14px rgba(4, 120, 87, 0.3)'
                   : '0 4px 14px rgba(6, 78, 59, 0.3)',
-                '&:hover': { bgcolor: isWhatsApp ? '#1da851' : '#043629' }
+                '&:hover': { bgcolor: isWhatsApp ? '#065f46' : '#043629' }
               }}
             >
               {busy

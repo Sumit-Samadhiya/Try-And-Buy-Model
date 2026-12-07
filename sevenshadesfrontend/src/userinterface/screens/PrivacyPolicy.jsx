@@ -144,7 +144,7 @@ export default function PrivacyPolicy() {
                                         Grievance Officer — Doordrape Hyperlocal Fashion
                                     </Typography>
                                     <Typography variant="body2" sx={{ color: '#475569' }}>
-                                        Email: privacy@doordrape.in / support@doordrape.in
+                                        Email: privacy@doordrape.com / support@doordrape.com
                                     </Typography>
                                     <Typography variant="body2" sx={{ color: '#475569' }}>
                                         Location: Doordrape Logistics Hub, Prime India Tech Corridor

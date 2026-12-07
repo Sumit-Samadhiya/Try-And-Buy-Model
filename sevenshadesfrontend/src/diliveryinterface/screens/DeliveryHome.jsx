@@ -75,15 +75,18 @@ export default function DeliveryHome() {
     return tasks.filter((item) => item.status === 'completed');
   }, [tasks, tab]);
 
+  const [actionError, setActionError] = useState('');
+
   const handleStatusChange = (taskId, nextStatus) => {
     const updateStatus = async () => {
       if (loadError || loading) return;
+      setActionError('');
       const currentTask = tasks.find((item) => item.id === taskId);
       if (!currentTask?.assignmentId) return;
 
       const ok = await updateAssignmentStatusApi(currentTask.assignmentId, nextStatus);
       if (!ok) {
-        alert('Unable to update assignment status.');
+        setActionError('Unable to update assignment status. Please retry.');
         return;
       }
 
@@ -209,12 +212,13 @@ export default function DeliveryHome() {
         </Tabs>
 
         <Stack spacing={1.5} sx={{ mt: 2 }}>
+          {actionError && <Alert severity="error" onClose={() => setActionError('')}>{actionError}</Alert>}
           {loading ? (
             <DoordrapeLoader variant="delivery" text="Syncing assigned delivery tasks…" role="status" size="small" />
           ) : loadError ? (
             <Alert severity="error" action={<Button color="inherit" onClick={loadTasks}>Retry</Button>}>{loadError}</Alert>
           ) : filteredTasks.length === 0 ? (
-            <Typography variant="body2" sx={{ color: '#6b7280' }}>No tasks available.</Typography>
+            <Typography variant="body2" sx={{ color: '#cbd5e1' }}>No tasks available.</Typography>
           ) : (
             filteredTasks.map((task) => (
               <DeliveryTaskCard

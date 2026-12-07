@@ -193,6 +193,7 @@ export default function DisplayAllOrders() {
             <Stack direction="row" sx={{ bgcolor: '#f1f5f9', p: 0.5, borderRadius: 2 }}>
               <Tooltip title="Card View (Mobile Optimized)">
                 <IconButton
+                  aria-label="Card View"
                   size="small"
                   onClick={() => setViewMode('cards')}
                   sx={{
@@ -207,6 +208,7 @@ export default function DisplayAllOrders() {
               </Tooltip>
               <Tooltip title="Table View (Comprehensive)">
                 <IconButton
+                  aria-label="Table View"
                   size="small"
                   onClick={() => setViewMode('table')}
                   sx={{
@@ -457,6 +459,30 @@ export default function DisplayAllOrders() {
         ) : (
           /* Table View with responsive horizontal scroll */
           <Box sx={{ width: '100%', overflowX: 'auto' }}>
+            <Box sx={{ display: 'flex', gap: 1, overflowX: 'auto', p: 2, pb: 1, flexWrap: 'wrap' }}>
+              {['ALL', 'TRY_REQUESTED', 'ASSIGNED', 'OUT_FOR_TRIAL', 'DELIVERED', 'CANCELLED'].map((statusKey) => {
+                const isSelected = statusFilter === statusKey;
+                const label = statusKey === 'ALL' ? 'All Orders' : STATUS_MAP[statusKey] || statusKey;
+                return (
+                  <Chip
+                    key={statusKey}
+                    label={label}
+                    size="small"
+                    clickable
+                    onClick={() => setStatusFilter(statusKey)}
+                    sx={{
+                      fontWeight: 700,
+                      fontSize: 12,
+                      bgcolor: isSelected ? '#064e3b' : '#f1f5f9',
+                      color: isSelected ? '#ffffff' : '#475569',
+                      '&:hover': {
+                        bgcolor: isSelected ? '#047857' : '#e2e8f0',
+                      },
+                    }}
+                  />
+                );
+              })}
+            </Box>
             <MaterialTable
               title=""
               isLoading={loading}
@@ -546,8 +572,14 @@ export default function DisplayAllOrders() {
                           ? 'warning'
                           : 'default'
                       }
-                      label={rowData.finalStatus}
-                      sx={{ fontWeight: 700, fontSize: 11 }}
+                      label={
+                        rowData.finalStatus === 'completed'
+                          ? 'Completed'
+                          : rowData.finalStatus === 'payment_pending'
+                          ? 'Payment Pending'
+                          : String(rowData.finalStatus || '-').replaceAll('_', ' ')
+                      }
+                      sx={{ fontWeight: 700, fontSize: 11, textTransform: 'capitalize' }}
                     />
                   ),
                 },
@@ -575,7 +607,7 @@ export default function DisplayAllOrders() {
                 { title: 'Payment', field: 'payment' },
                 { title: 'Created At', field: 'createdAt' },
               ]}
-              data={tableData}
+              data={filteredData}
               options={{
                 search: true,
                 paging: true,
