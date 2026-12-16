@@ -1,4 +1,4 @@
-const CACHE = 'doordrape-assets-v2';
+const CACHE = 'doordrape-assets-v3';
 const eligible = request => {
   const url = new URL(request.url);
   return request.method === 'GET' && url.origin === self.location.origin &&
