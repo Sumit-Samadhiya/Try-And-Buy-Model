@@ -335,3 +335,71 @@ test('shows error when unregistered mobile tries to reset password', async () =>
   expect((await screen.findAllByText(/No account was found with this mobile number/i)).length).toBeGreaterThan(0);
   expect(screen.queryByLabelText(/WhatsApp OTP/)).not.toBeInTheDocument();
 });
+
+test('signup succeeds without last name and normalizes +91 mobile input', async () => {
+  postData
+    .mockResolvedValueOnce({ status: true, success: true, message: 'OTP sent' })
+    .mockResolvedValueOnce({ status: true, success: true, token: 'jwt-single-name', user: { mobileno: '9000000093', fname: 'Mononym' } });
+
+  show('signup');
+  fill(/First name/, 'Mononym');
+  fill(/Mobile number/, '+91 9000000093');
+  fill(/^Password/, 'Strong-pass!429');
+  fill(/Confirm password/, 'Strong-pass!429');
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Get OTP on WhatsApp/i }));
+  });
+
+  expect(postData).toHaveBeenCalledWith('auth/send-whatsapp-otp', {
+    phone: '9000000093',
+    purpose: 'signup'
+  });
+
+  fill(/WhatsApp OTP/, '112233');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Verify & create account/i }));
+  });
+
+  expect(postData).toHaveBeenCalledWith('auth/verify-whatsapp-otp', {
+    phone: '9000000093',
+    otp: '112233',
+    purpose: 'signup',
+    fname: 'Mononym',
+    password: 'Strong-pass!429',
+    confirm_password: 'Strong-pass!429'
+  });
+  expect(await screen.findByText('Signed in home')).toBeInTheDocument();
+});
+
+test('signup blocks numeric-only password before sending WhatsApp OTP', async () => {
+  show('signup');
+  fill(/First name/, 'Rahul');
+  fill(/Mobile number/, '9000000094');
+  fill(/^Password/, '12345678');
+  fill(/Confirm password/, '12345678');
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Get OTP on WhatsApp/i }));
+  });
+
+  expect(await screen.findByText(/avoid a numeric-only password/i)).toBeInTheDocument();
+  expect(postData).not.toHaveBeenCalled();
+});
+
+test('login automatically recovers from 403 security token expiry once', async () => {
+  postData
+    .mockResolvedValueOnce({ status: false, httpStatus: 403, message: 'Security token expired or missing. Refresh and try again.' })
+    .mockResolvedValueOnce({ status: true, data: [{ mobileno: '9876543210', fname: 'Customer' }], token: 'fresh-jwt' });
+
+  show();
+  fill(/Mobile number/, '9876543210');
+  fill(/^Password/, 'MyValidPassword123');
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }));
+  });
+
+  expect(postData).toHaveBeenCalledTimes(2);
+  expect(await screen.findByText('Signed in home')).toBeInTheDocument();
+});

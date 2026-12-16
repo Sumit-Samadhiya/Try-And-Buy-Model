@@ -1,5 +1,5 @@
 import { BrandMark } from '../../userinterface/components/BrandLogo';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   Button,
@@ -31,7 +31,7 @@ import SupportAgentRoundedIcon from '@mui/icons-material/SupportAgentRounded';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import { useNavigate, Link } from 'react-router-dom';
 import { setDeliveryLogin } from '../data/deliverySessionStore';
-import { postData, clearCachedAccounts } from '../../services/FetchDjangoApiServices';
+import { postData, clearCachedAccounts, clearCsrfToken, prepareSession } from '../../services/FetchDjangoApiServices';
 import { markVerifiedSession } from '../../services/RequireSession';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
 
@@ -56,10 +56,27 @@ export default function DeliveryLogin() {
   const [forgotSuccess, setForgotSuccess] = useState('');
   const [showForgotPass, setShowForgotPass] = useState(false);
 
+  useEffect(() => {
+    prepareSession?.()?.catch(() => {});
+  }, []);
+
+  const postAuthWithRecovery = async (endpoint, payload) => {
+    let res = await postData(endpoint, payload);
+    const msg = String(res?.message || '').toLowerCase();
+    if (res?.httpStatus === 403 && (msg.includes('security token') || msg.includes('csrf'))) {
+      clearCsrfToken?.();
+      await prepareSession?.().catch(() => {});
+      res = await postData(endpoint, payload);
+    }
+    return res;
+  };
+
   const handleSendForgotOtp = async () => {
     setForgotError('');
     setForgotSuccess('');
-    const cleanPhone = forgotPhone.trim();
+    let cleanPhone = forgotPhone.replace(/\D/g, '');
+    if (cleanPhone.length === 11 && cleanPhone.startsWith('0')) cleanPhone = cleanPhone.slice(1);
+    else if (cleanPhone.length >= 12 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(-10);
     if (!cleanPhone || !/^[6-9][0-9]{9}$/.test(cleanPhone)) {
       setForgotError('Enter a valid 10-digit registered Indian mobile number.');
       return;
@@ -67,7 +84,7 @@ export default function DeliveryLogin() {
 
     setForgotLoading(true);
     try {
-      const res = await postData('auth/send-whatsapp-otp', {
+      const res = await postAuthWithRecovery('auth/send-whatsapp-otp', {
         phone: cleanPhone,
         purpose: 'rider_reset'
       });
@@ -87,7 +104,9 @@ export default function DeliveryLogin() {
   const handleResetRiderPassword = async () => {
     setForgotError('');
     setForgotSuccess('');
-    const cleanPhone = forgotPhone.trim();
+    let cleanPhone = forgotPhone.replace(/\D/g, '');
+    if (cleanPhone.length === 11 && cleanPhone.startsWith('0')) cleanPhone = cleanPhone.slice(1);
+    else if (cleanPhone.length >= 12 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(-10);
     const cleanOtp = forgotOtp.trim();
 
     if (!cleanOtp || cleanOtp.length !== 6) {
@@ -106,7 +125,7 @@ export default function DeliveryLogin() {
     setForgotLoading(true);
     try {
       // First try WhatsApp verification
-      let res = await postData('auth/verify-whatsapp-otp', {
+      let res = await postAuthWithRecovery('auth/verify-whatsapp-otp', {
         phone: cleanPhone,
         otp: cleanOtp,
         password: forgotNewPassword,
@@ -156,7 +175,7 @@ export default function DeliveryLogin() {
 
     setLoading(true);
     try {
-      const result = await postData('delivery_rider_login', {
+      const result = await postAuthWithRecovery('delivery_rider_login', {
         phone: cleanId,
         rider_id: cleanId,
         password: password

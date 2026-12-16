@@ -94,3 +94,14 @@ test('hover prefetch is reused by the category page', async () => {
   expect(result.data).toEqual([{id:7}]);
   expect(api.get).toHaveBeenCalledTimes(1);
 });
+
+test('pre-auth OTP and signup endpoints do not attach stale bearer tokens', async () => {
+  localStorage.setItem('sevenshades_token', 'stale-expired-jwt');
+  api.get.mockResolvedValue({ data: { csrfToken: 'fresh-csrf' } });
+  api.post.mockResolvedValue({ data: { status: true } });
+
+  await postData('auth/send-whatsapp-otp', { phone: '9876543210', purpose: 'signup' });
+  const sendCallConfig = api.post.mock.calls[0][2];
+  expect(sendCallConfig.headers.Authorization).toBeUndefined();
+  expect(sendCallConfig.headers['X-CSRFToken']).toBe('fresh-csrf');
+});

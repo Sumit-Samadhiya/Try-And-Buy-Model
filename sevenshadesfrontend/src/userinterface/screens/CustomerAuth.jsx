@@ -9,12 +9,35 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import WhatsApp from '@mui/icons-material/WhatsApp';
 import Swal from 'sweetalert2';
-import { postData, clearCachedAccounts, prepareSession } from '../../services/FetchDjangoApiServices';
+import { postData, clearCachedAccounts, clearCsrfToken, prepareSession } from '../../services/FetchDjangoApiServices';
 import { markVerifiedSession } from '../../services/RequireSession';
 import { validateFields } from '../../services/validation';
 import { trackAuthEvent } from '../../services/analytics';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
 import './CustomerAuth.css';
+
+function normalizeIndianMobile(rawValue) {
+  let digits = String(rawValue || '').replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  } else if (digits.length >= 12 && digits.startsWith('91')) {
+    digits = digits.slice(-10);
+  } else if (digits.length > 10) {
+    digits = digits.slice(-10);
+  }
+  return digits;
+}
+
+async function postAuthWithCsrfRecovery(endpoint, payload) {
+  let res = await postData(endpoint, payload);
+  const msg = String(res?.message || '').toLowerCase();
+  if (res?.httpStatus === 403 && (msg.includes('security token') || msg.includes('csrf'))) {
+    clearCsrfToken?.();
+    await prepareSession?.().catch(() => {});
+    res = await postData(endpoint, payload);
+  }
+  return res;
+}
 
 function getCustomerFriendlyMessage(rawMessage, fallback = 'Something went wrong. Please try again.') {
   if (!rawMessage || typeof rawMessage !== 'string') return fallback;
@@ -39,7 +62,13 @@ function getCustomerFriendlyMessage(rawMessage, fallback = 'Something went wrong
   if (lower.includes('invalid or expired') || lower.includes('otp expired') || (lower.includes('otp') && lower.includes('expired'))) {
     return 'The verification code has expired or is invalid. Please request a new code.';
   }
-  if (lower.includes('whatsapp') && (lower.includes('unreachable') || lower.includes('offline') || lower.includes('service'))) {
+  if (lower.includes('security token') || lower.includes('csrf')) {
+    return 'Your session security token refreshed. Please tap the button once more to continue.';
+  }
+  if (lower.includes('not registered on whatsapp') || lower.includes('bad-request') || lower.includes('bad request')) {
+    return 'Unable to send WhatsApp verification to this number. Please check that it is active on WhatsApp and try again.';
+  }
+  if (lower.includes('whatsapp') && (lower.includes('unreachable') || lower.includes('offline') || lower.includes('service') || lower.includes('unavailable'))) {
     return 'Our WhatsApp verification service is momentarily busy. Please try again in a few moments.';
   }
   if (lower.includes('network') || lower.includes('failed to fetch') || lower.includes('connection')) {
@@ -108,7 +137,8 @@ export default function CustomerAuth({ kind = 'login' }) {
   }, [message, severity]);
 
   const change = useCallback(field => event => {
-    const val = event.target.value;
+    const raw = event.target.value;
+    const val = field === 'mobileno' ? normalizeIndianMobile(raw) : raw;
     setForm(old => ({ ...old, [field]: val }));
     setErrors(old => ({ ...old, [field]: '' }));
     setMessage('');
@@ -180,7 +210,7 @@ export default function CustomerAuth({ kind = 'login' }) {
 
   // WhatsApp OTP Request (Sign-up and Forgot Password only)
   const requestWhatsAppOtp = () => run(async () => {
-    const rawNumber = form.mobileno.trim();
+    const rawNumber = normalizeIndianMobile(form.mobileno);
     if (!/^[6-9]\d{9}$/.test(rawNumber)) {
       setErrors({ mobileno: 'Please enter a valid 10-digit mobile number.' });
       return;
@@ -189,13 +219,13 @@ export default function CustomerAuth({ kind = 'login' }) {
     if (signup) {
       const errs = {};
       if (!form.fname.trim()) errs.fname = 'First name is required.';
-      if (form.emailid && form.emailid.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.emailid.trim())) {
+      if (form.emailid && form.emailid.trim() && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.emailid.trim()) || form.emailid.trim().length > 70)) {
         errs.emailid = 'Please enter a valid email address.';
       }
       if (!form.password) {
         errs.password = 'Password is required.';
-      } else if (form.password.length < 8) {
-        errs.password = 'Password must be at least 8 characters.';
+      } else if (form.password.length < 8 || form.password.length > 128 || /^[0-9]+$/.test(form.password)) {
+        errs.password = 'Use 8–128 characters and avoid a numeric-only password.';
       }
       if (form.password !== form.confirm_password) {
         errs.confirm_password = 'Passwords do not match.';
@@ -208,7 +238,7 @@ export default function CustomerAuth({ kind = 'login' }) {
 
     try {
       const purpose = signup ? 'signup' : 'reset';
-      const res = await postData('auth/send-whatsapp-otp', { phone: rawNumber, purpose });
+      const res = await postAuthWithCsrfRecovery('auth/send-whatsapp-otp', { phone: rawNumber, purpose });
       if (!res || (!res.status && !res.success)) {
         setResult(res || { message: 'Failed to send WhatsApp verification code.' });
         return;
@@ -235,7 +265,7 @@ export default function CustomerAuth({ kind = 'login' }) {
 
   // WhatsApp OTP Verification (Sign-up and Forgot Password only)
   const verifyWhatsAppOtp = () => run(async () => {
-    const rawNumber = form.mobileno.trim();
+    const rawNumber = normalizeIndianMobile(form.mobileno);
     const rawOtp = form.otp.trim();
     if (!/^[0-9]{6}$/.test(rawOtp)) {
       setErrors({ otp: 'Please enter 6-digit WhatsApp OTP.' });
@@ -246,8 +276,8 @@ export default function CustomerAuth({ kind = 'login' }) {
       const errs = {};
       if (!form.password) {
         errs.password = 'New password is required.';
-      } else if (form.password.length < 8) {
-        errs.password = 'Password must be at least 8 characters.';
+      } else if (form.password.length < 8 || form.password.length > 128 || /^[0-9]+$/.test(form.password)) {
+        errs.password = 'Use 8–128 characters and avoid a numeric-only password.';
       }
       if (form.password !== form.confirm_password) {
         errs.confirm_password = 'Passwords do not match.';
@@ -266,7 +296,7 @@ export default function CustomerAuth({ kind = 'login' }) {
         purpose,
         ...(signup ? {
           fname: form.fname.trim(),
-          lname: form.lname.trim(),
+          ...(form.lname.trim() ? { lname: form.lname.trim() } : {}),
           emailid: form.emailid.trim() || undefined,
           password: form.password,
           confirm_password: form.confirm_password
@@ -277,7 +307,7 @@ export default function CustomerAuth({ kind = 'login' }) {
         } : {})
       };
 
-      const res = await postData('auth/verify-whatsapp-otp', payload);
+      const res = await postAuthWithCsrfRecovery('auth/verify-whatsapp-otp', payload);
       if (!res || (!res.status && !res.success)) {
         setResult(res || { message: 'Verification failed. Please check the code and try again.' });
         return;
@@ -324,7 +354,7 @@ export default function CustomerAuth({ kind = 'login' }) {
 
     // Direct password login flow for Sign-in
     run(async () => {
-      const cleanMobile = form.mobileno.trim();
+      const cleanMobile = normalizeIndianMobile(form.mobileno);
       const body = { mobileno: cleanMobile, password: form.password };
       const check = validateFields('check_costumer_login', body);
       if (Object.keys(check).length) {
@@ -332,7 +362,7 @@ export default function CustomerAuth({ kind = 'login' }) {
         return;
       }
 
-      const result = await postData('check_costumer_login', body);
+      const result = await postAuthWithCsrfRecovery('check_costumer_login', body);
       if (!result || !result.status) {
         const friendly = getCustomerFriendlyMessage(result?.message, 'Incorrect mobile number or password. Please verify your details.');
         setSeverity('error');
@@ -447,7 +477,8 @@ export default function CustomerAuth({ kind = 'login' }) {
                   autoComplete: 'given-name',
                   inputProps: { maxLength: 70 }
                 })}
-                {field('lname', 'Last name', {
+                {field('lname', 'Last name (Optional)', {
+                  required: false,
                   placeholder: 'e.g. Sharma',
                   autoComplete: 'family-name',
                   inputProps: { maxLength: 70 }
@@ -459,7 +490,7 @@ export default function CustomerAuth({ kind = 'login' }) {
               type: 'tel',
               placeholder: '10-digit mobile number',
               autoComplete: 'tel-national',
-              inputProps: { inputMode: 'numeric', maxLength: 10 },
+              inputProps: { inputMode: 'numeric', maxLength: 15 },
               InputProps: { startAdornment: <InputAdornment position="start">+91</InputAdornment> }
             })}
 

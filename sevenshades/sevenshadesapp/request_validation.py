@@ -574,8 +574,13 @@ def validate_request(endpoint, data, files):
         if key in errors:
             continue
 
-        if endpoint in ('auth/send-otp', 'auth/verify-otp', 'auth/send-whatsapp-otp', 'auth/verify-whatsapp-otp') and key == 'phone' and isinstance(value, str):
-            value = value.strip()
+        if endpoint in ('auth/send-otp', 'auth/verify-otp', 'auth/send-whatsapp-otp', 'auth/verify-whatsapp-otp') and key in ('phone', 'mobileno') and isinstance(value, str):
+            digits = re.sub(r'\D', '', value.strip())
+            if len(digits) == 11 and digits.startswith('0'):
+                digits = digits[1:]
+            elif len(digits) == 12 and digits.startswith('91'):
+                digits = digits[2:]
+            value = digits
 
         # Checkout's nested address dictionary is handled separately
         if key == 'address' and endpoint == 'try_order_create' and isinstance(value, dict):
@@ -584,13 +589,14 @@ def validate_request(endpoint, data, files):
         # Text fields
         if key in TEXT_LIMITS:
             max_len = TEXT_LIMITS[key]
+            allow_blank_text = key in ('review_text', 'bannerdescription', 'notes', 'resolution', 'landmark', 'reason', 'sku', 'description', 'keywords', 'search', 'q', 'query') or (key == 'lname' and endpoint == 'auth/verify-whatsapp-otp')
             if not isinstance(value, str):
                 errors[key] = [f'Must be a text string up to {max_len} characters.']
             elif len(value) > max_len:
                 errors[key] = [f'Exceeds maximum length of {max_len} characters.']
             elif '\x00' in value or RE_CONTROL_CHARS.search(value):
                 errors[key] = ['Null bytes and invalid control characters are not permitted.']
-            elif not value.strip() and key not in ('review_text', 'bannerdescription', 'notes', 'resolution', 'landmark', 'reason', 'sku', 'description', 'keywords', 'search', 'q', 'query'):
+            elif not value.strip() and not allow_blank_text:
                 errors[key] = [f'Enter valid text up to {max_len} characters.']
 
         # Mobile and Phone numbers

@@ -4,7 +4,9 @@ import { validateFields } from './validation';
 import axios from 'axios';
 
 const serverURL = process.env.REACT_APP_API_URL || `${window.location.protocol}//${window.location.hostname}:8000`;
-const api = axios.create({ baseURL: `${serverURL}/api/`, withCredentials: true, timeout: 20000 });
+const SAME_ORIGIN_API_HOSTS = new Set(['doordrape.com', 'www.doordrape.com', 'try-and-buy-model.vercel.app']);
+const useSameOriginApi = typeof window !== 'undefined' && SAME_ORIGIN_API_HOSTS.has(window.location.hostname);
+const api = axios.create({ baseURL: useSameOriginApi ? '/api/' : `${serverURL}/api/`, withCredentials: true, timeout: 25000 });
 
 export const clearCachedAccounts = (keepToken = false) => {
   clearCsrfToken();
@@ -42,9 +44,20 @@ const apiError = error => {
 };
 
 const loginEndpoints = new Set(['check_costumer_login', 'check_admin_login', 'delivery_rider_login', 'auth/firebase-login', 'auth/verify-whatsapp-otp']);
+const publicAuthEndpoints = new Set([
+  ...loginEndpoints,
+  'auth_csrf',
+  'auth/send-whatsapp-otp',
+  'signup_submit',
+  'otp_request',
+  'otp_login',
+  'reset_password',
+  'delivery_rider_reset_password',
+]);
 const tokenHeaders = url => {
   const token = localStorage.getItem('sevenshades_token');
-  return token && !loginEndpoints.has(url.replace(/\/$/, '')) ? { Authorization: `Bearer ${token}` } : {};
+  const normalizedUrl = url.split('?')[0].replace(/\/$/, '');
+  return token && !publicAuthEndpoints.has(normalizedUrl) ? { Authorization: `Bearer ${token}` } : {};
 };
 
 const getData = async url => {
@@ -116,9 +129,9 @@ export const prepareSession = () => {
   if (csrfToken) return Promise.resolve(csrfToken);
   if (!csrfRequest) {
     const generation = csrfGeneration;
-    csrfRequest = api.get('auth_csrf').then(response => {
-      const token = response.data.csrfToken;
-      if (generation === csrfGeneration) csrfToken = token;
+    csrfRequest = api.get('auth_csrf', { timeout: 30000 }).then(response => {
+      const token = response?.data?.csrfToken;
+      if (token && typeof token === 'string' && generation === csrfGeneration) csrfToken = token;
       return token;
     }).finally(() => { if (generation === csrfGeneration) csrfRequest = undefined; });
   }
@@ -130,10 +143,17 @@ const postData = async (url, body) => {
   if (Object.keys(errors).length) return { status: false, errors, message: Object.values(errors).join(' '), httpStatus: 400 };
   try {
     const headers = tokenHeaders(url);
-    if (!headers.Authorization) headers['X-CSRFToken'] = await prepareSession();
+    if (!headers.Authorization) {
+      const token = await prepareSession();
+      if (token) headers['X-CSRFToken'] = token;
+    }
     const requestBody = body instanceof FormData ? await compressFormDataImages(body) : body;
-    const timeout = url.startsWith('intake_photoshoot') ? 150000 : (requestBody instanceof FormData ? 90000 : 20000);
-    const result = (await api.post(url, requestBody, { headers, timeout })).data;
+    const customTimeout = url.startsWith('intake_photoshoot') ? 150000 : (requestBody instanceof FormData ? 90000 : null);
+    const targetUrl = useSameOriginApi && url.startsWith('intake_photoshoot') && headers.Authorization
+      ? `${serverURL}/api/${url}`
+      : url;
+    const requestConfig = customTimeout ? { headers, timeout: customTimeout } : { headers };
+    const result = (await api.post(targetUrl, requestBody, requestConfig)).data;
     if (result.status && (loginEndpoints.has(url.replace(/\/$/, '')) || ['otp_login', 'signup_submit', 'auth/verify-otp', 'auth_logout'].includes(url.replace(/\/$/, '')))) clearCsrfToken();
     if (result.status && loginEndpoints.has(url.replace(/\/$/, ''))) {
       if (result.token) localStorage.setItem('sevenshades_token', result.token);

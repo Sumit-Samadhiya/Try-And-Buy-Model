@@ -17,8 +17,8 @@ import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import Typography from '@mui/material/Typography';
 import Container from '@mui/material/Container';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { useState } from 'react';
-import { postData, clearCachedAccounts } from '../../services/FetchDjangoApiServices';
+import { useState, useEffect } from 'react';
+import { postData, clearCachedAccounts, clearCsrfToken, prepareSession } from '../../services/FetchDjangoApiServices';
 import { markVerifiedSession } from '../../services/RequireSession';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
@@ -52,12 +52,22 @@ export default function AdminLogin() {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    prepareSession?.()?.catch(() => {});
+  }, []);
+
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const result = await postData('check_admin_login', { emailid, password });
+      let result = await postData('check_admin_login', { emailid, password });
+      const msg = String(result?.message || '').toLowerCase();
+      if (result?.httpStatus === 403 && (msg.includes('security token') || msg.includes('csrf'))) {
+        clearCsrfToken?.();
+        await prepareSession?.().catch(() => {});
+        result = await postData('check_admin_login', { emailid, password });
+      }
       if (result?.status) {
         clearCachedAccounts(true);
         if (result.token) localStorage.setItem('sevenshades_token', result.token);

@@ -69,6 +69,10 @@
       "destination": "/api/media-proxy"
     },
     {
+      "source": "/api/:path*",
+      "destination": "https://doordrape-backend.onrender.com/api/:path*"
+    },
+    {
       "source": "/media/:path*",
       "destination": "/api/media-proxy?path=:path*"
     },

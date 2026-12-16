@@ -222,23 +222,49 @@ async function startWhatsApp() {
   return startPromise;
 }
 
-async function resolveTargetJid(cleaned) {
-  const cached = jidCache.get(cleaned);
-  if (cached && Date.now() - cached.ts < JID_CACHE_TTL_MS) {
-    return cached.jid;
+function normalizePhoneDigits(phoneNumber) {
+  let cleaned = String(phoneNumber || '').replace(/\D/g, '');
+  if (cleaned.startsWith('00') && cleaned.length > 10) {
+    cleaned = cleaned.slice(2);
+  }
+  if (cleaned.length === 11 && cleaned.startsWith('0')) {
+    cleaned = cleaned.slice(1);
+  }
+  if (cleaned.length === 10) {
+    cleaned = '91' + cleaned;
+  }
+  return cleaned;
+}
+
+async function resolveTargetJid(cleaned, bypassCache = false) {
+  if (!bypassCache) {
+    const cached = jidCache.get(cleaned);
+    if (cached && Date.now() - cached.ts < JID_CACHE_TTL_MS) {
+      return cached.jid;
+    }
+  } else {
+    jidCache.delete(cleaned);
   }
   const fallbackJid = `${cleaned}@s.whatsapp.net`;
-  try {
-    if (typeof sock?.onWhatsApp === 'function') {
+  if (typeof sock?.onWhatsApp === 'function') {
+    try {
       const results = await sock.onWhatsApp(cleaned);
       const match = Array.isArray(results) ? results.find((r) => r?.exists) : null;
       if (match?.jid) {
-        jidCache.set(cleaned, { jid: match.jid, ts: Date.now() });
-        return match.jid;
+        const resolved = match.jid.endsWith('@lid') ? fallbackJid : match.jid;
+        jidCache.set(cleaned, { jid: resolved, ts: Date.now() });
+        return resolved;
       }
+      if (Array.isArray(results)) {
+        const err = new Error('This mobile number is not registered on WhatsApp. Please use an active WhatsApp number.');
+        err.code = 'WHATSAPP_NOT_REGISTERED';
+        err.statusCode = 400;
+        throw err;
+      }
+    } catch (err) {
+      if (err.code === 'WHATSAPP_NOT_REGISTERED') throw err;
+      console.warn(`[WhatsApp Service] onWhatsApp lookup failed for ${cleaned}: ${err.message}`);
     }
-  } catch (err) {
-    console.warn(`[WhatsApp Service] onWhatsApp lookup failed for ${cleaned}: ${err.message}`);
   }
   return fallbackJid;
 }
@@ -255,27 +281,51 @@ async function sendWhatsAppOtp(phoneNumber, otpCode) {
     throw err;
   }
 
-  let cleaned = String(phoneNumber).replace(/\D/g, '');
-  if (cleaned.length === 10) {
-    cleaned = '91' + cleaned;
+  const cleaned = normalizePhoneDigits(phoneNumber);
+  if (!cleaned || cleaned.length < 11) {
+    const err = new Error('Enter a valid 10-digit mobile number.');
+    err.code = 'INVALID_PHONE';
+    err.statusCode = 400;
+    throw err;
   }
 
   const runSend = async () => {
     const jid = await resolveTargetJid(cleaned);
     const messageText = `Your verification code is: ${otpCode}. Valid for 5 minutes. Please do not share this code.`;
 
-    try {
-      const sent = await sock.sendMessage(jid, { text: messageText });
+    const attemptSend = async (targetJid) => {
+      const sent = await sock.sendMessage(targetJid, { text: messageText });
       if (sent?.key?.id && sent?.message) {
         rememberSentMessage(sent.key.id, sent.message);
       }
       return {
         success: true,
         messageId: sent?.key?.id,
-        jid,
+        jid: targetJid,
         timestamp: Date.now(),
       };
+    };
+
+    try {
+      return await attemptSend(jid);
     } catch (error) {
+      const errText = String(error?.message || '');
+      const isBadRequest = error?.output?.statusCode === 400 || /bad-request/i.test(errText);
+      const fallbackJid = `${cleaned}@s.whatsapp.net`;
+      if (isBadRequest) {
+        jidCache.delete(cleaned);
+        if (jid !== fallbackJid) {
+          try {
+            return await attemptSend(fallbackJid);
+          } catch (retryErr) {
+            console.error(`[WhatsApp Service] Retry send OTP to ${fallbackJid} failed:`, retryErr);
+          }
+        }
+        const cleanErr = new Error('Unable to deliver OTP to this WhatsApp number. Please confirm this number is active on WhatsApp and try again.');
+        cleanErr.code = 'WHATSAPP_BAD_REQUEST';
+        cleanErr.statusCode = 400;
+        throw cleanErr;
+      }
       console.error(`[WhatsApp Service] Failed to send OTP to ${jid}:`, error);
       throw error;
     }

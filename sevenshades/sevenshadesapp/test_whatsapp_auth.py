@@ -219,3 +219,46 @@ class WhatsAppAuthTests(TestCase):
         self.assertTrue(body.get('success'))
         sent_req = mock_urlopen.call_args[0][0]
         self.assertEqual(sent_req.get_header('X-api-key'), 'secret-wa-key-123')
+
+    @patch('sevenshadesapp.whatsapp_auth_views._call_baileys_service')
+    def test_send_whatsapp_otp_masks_baileys_bad_request(self, mock_baileys):
+        mock_baileys.return_value = (500, {'success': False, 'message': 'Failed to send WhatsApp OTP: bad-request'})
+        res = self.client.post('/api/auth/send-whatsapp-otp', {'phone': self.phone, 'purpose': 'login'}, content_type='application/json')
+        self.assertEqual(res.status_code, 400)
+        msg = res.json().get('message', '')
+        self.assertNotIn('bad-request', msg)
+        self.assertIn('WhatsApp', msg)
+        self.assertFalse(WhatsAppOtp.objects.filter(phone=self.phone, is_consumed=False).exists())
+
+    def test_signup_allows_missing_lname_and_preserves_otp_on_password_error(self):
+        new_phone = "9111999777"
+        now = timezone.now()
+        WhatsAppOtp.objects.create(
+            phone=new_phone,
+            otp_hash=make_password("654321"),
+            created_at=now,
+            expires_at=now + timedelta(minutes=5),
+            is_consumed=False
+        )
+        # Weak password fails without consuming valid OTP
+        bad_payload = {
+            'phone': new_phone,
+            'otp': '654321',
+            'purpose': 'signup',
+            'fname': 'SingleName',
+            'password': 'password',
+            'confirm_password': 'password',
+        }
+        bad_res = self.client.post('/api/auth/verify-whatsapp-otp', bad_payload, content_type='application/json')
+        self.assertEqual(bad_res.status_code, 400)
+        self.assertFalse(WhatsAppOtp.objects.get(phone=new_phone).is_consumed)
+
+        # Retry with strong password and omitted lname succeeds
+        good_payload = {**bad_payload, 'password': 'Strong-Password!991', 'confirm_password': 'Strong-Password!991'}
+        good_res = self.client.post('/api/auth/verify-whatsapp-otp', good_payload, content_type='application/json')
+        self.assertEqual(good_res.status_code, 200)
+        self.assertTrue(good_res.json().get('created'))
+        self.assertTrue(WhatsAppOtp.objects.get(phone=new_phone).is_consumed)
+        account = SignUp.objects.get(mobileno=new_phone)
+        self.assertEqual(account.fname, 'SingleName')
+        self.assertEqual(account.lname, '')

@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import secrets
+import time
 import urllib.request
 import urllib.error
 from datetime import timedelta
@@ -35,6 +36,8 @@ def _get_service_url():
 
 def _clean_phone(raw):
     digits = re.sub(r'\D', '', str(raw or '').strip())
+    if len(digits) == 11 and digits.startswith('0'):
+        digits = digits[1:]
     if len(digits) == 12 and digits.startswith('91'):
         digits = digits[2:]
     return digits
@@ -46,7 +49,7 @@ def _get_service_api_key():
     return str(configured).strip()
 
 
-def _call_baileys_service(endpoint, payload=None, method='POST', timeout=20):
+def _call_baileys_service(endpoint, payload=None, method='POST', timeout=25):
     service_url = _get_service_url()
     url = f"{service_url}/{endpoint.lstrip('/')}"
     data_bytes = json.dumps(payload).encode('utf-8') if payload is not None else None
@@ -59,24 +62,33 @@ def _call_baileys_service(endpoint, payload=None, method='POST', timeout=20):
         headers['x-api-key'] = api_key
     if payload is not None:
         headers['Content-Type'] = 'application/json'
-    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            content = resp.read().decode('utf-8')
-            return resp.status, json.loads(content) if content else {}
-    except urllib.error.HTTPError as exc:
+
+    max_attempts = 2 if endpoint == 'send-otp' else 1
+    for attempt in range(max_attempts):
+        req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
         try:
-            err_content = json.loads(exc.read().decode('utf-8'))
-        except Exception:
-            err_content = {'message': exc.reason}
-        return exc.code, err_content
-    except Exception as exc:
-        logger.warning("Failed to reach WhatsApp Baileys service at %s: %s", url, exc)
-        return 503, {
-            'message': 'WhatsApp service unreachable.',
-            'target_url': url,
-            'detail': str(exc)
-        }
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                content = resp.read().decode('utf-8')
+                return resp.status, json.loads(content) if content else {}
+        except urllib.error.HTTPError as exc:
+            try:
+                err_content = json.loads(exc.read().decode('utf-8'))
+            except Exception:
+                err_content = {'message': 'WhatsApp verification service is temporarily busy. Please try again in a few moments.'}
+            if exc.code in (502, 503, 504) and attempt + 1 < max_attempts:
+                time.sleep(1.0)
+                continue
+            return exc.code, err_content
+        except Exception as exc:
+            logger.warning("Failed to reach WhatsApp Baileys service at %s (attempt %s): %s", url, attempt + 1, exc)
+            if attempt + 1 < max_attempts:
+                time.sleep(1.0)
+                continue
+            return 503, {
+                'message': 'WhatsApp service unreachable.',
+                'target_url': url,
+                'detail': str(exc)
+            }
 
 
 @api_view(['POST'])
@@ -168,12 +180,24 @@ def send_whatsapp_otp(request):
                 'test_mode': True
             })
         otp_record.delete()  # Clean up record so rate limit isn't penalized if socket is down
-        error_msg = resp.get('message') or 'WhatsApp verification service is temporarily unavailable. Please try again in a few moments.'
+        raw_err = str(resp.get('message') or '').strip()
+        if 'bad-request' in raw_err.lower():
+            error_msg = 'Unable to send WhatsApp OTP to this number. Please check that this number is active on WhatsApp.'
+            resp_status = 400
+        elif status_code == 400:
+            error_msg = raw_err or 'Unable to send WhatsApp OTP to this number. Please verify the number and try again.'
+            resp_status = 400
+        elif raw_err.lower() in ('service unavailable', 'bad gateway', 'gateway timeout'):
+            error_msg = 'WhatsApp verification service is temporarily busy. Please try again in a few moments.'
+            resp_status = 503
+        else:
+            error_msg = raw_err or 'WhatsApp verification service is temporarily unavailable. Please try again in a few moments.'
+            resp_status = 503 if status_code in (502, 503, 504) else 500
         return JsonResponse({
             'status': False,
             'success': False,
             'message': error_msg
-        }, status=503 if status_code in (503, 502) else 500)
+        }, status=resp_status)
 
     return JsonResponse({
         'status': True,
@@ -245,10 +269,6 @@ def verify_whatsapp_otp(request):
                 'message': f'Incorrect verification code. {remaining} attempt{"s" if remaining != 1 else ""} remaining.'
             }, status=400)
 
-    # Mark OTP as consumed
-    otp_record.is_consumed = True
-    otp_record.save(update_fields=['is_consumed'])
-
     # 1. Reset Password Flow
     if purpose == 'reset':
         password = str(data.get('password') or '')
@@ -256,15 +276,18 @@ def verify_whatsapp_otp(request):
         if not password or not confirm_password:
             return JsonResponse({'status': False, 'success': False, 'message': 'New password and confirmation are required.'}, status=400)
         if password != confirm_password:
-            return JsonResponse({'status': False, 'success': False, 'message': 'Passwords do not match.'}, status=400)
+            return JsonResponse({'status': False, 'success': False, 'message': 'Passwords do not match.', 'errors': {'confirm_password': 'Passwords do not match.'}}, status=400)
         try:
             validate_password(password)
         except ValidationError as exc:
-            return JsonResponse({'status': False, 'success': False, 'message': ' '.join(exc.messages)}, status=400)
+            return JsonResponse({'status': False, 'success': False, 'message': ' '.join(exc.messages), 'errors': {'password': ' '.join(exc.messages)}}, status=400)
 
         account = SignUp.objects.filter(mobileno=phone).first()
         if not account:
             return JsonResponse({'status': False, 'success': False, 'message': 'No account found with this mobile number.'}, status=404)
+
+        otp_record.is_consumed = True
+        otp_record.save(update_fields=['is_consumed'])
 
         account.password = make_password(password)
         account.save(update_fields=['password'])
@@ -307,6 +330,9 @@ def verify_whatsapp_otp(request):
         if not rider:
             return JsonResponse({'status': False, 'success': False, 'message': 'No registered rider found with this mobile number.'}, status=404)
 
+        otp_record.is_consumed = True
+        otp_record.save(update_fields=['is_consumed'])
+
         rider.password = make_password(password)
         rider.save()
 
@@ -337,15 +363,18 @@ def verify_whatsapp_otp(request):
 
         if password or confirm_password:
             if password != confirm_password:
-                return JsonResponse({'status': False, 'success': False, 'message': 'Passwords do not match.'}, status=400)
+                return JsonResponse({'status': False, 'success': False, 'message': 'Passwords do not match.', 'errors': {'confirm_password': 'Passwords do not match.'}}, status=400)
             try:
                 validate_password(password)
             except ValidationError as exc:
-                return JsonResponse({'status': False, 'success': False, 'message': ' '.join(exc.messages)}, status=400)
+                return JsonResponse({'status': False, 'success': False, 'message': ' '.join(exc.messages), 'errors': {'password': ' '.join(exc.messages)}}, status=400)
 
         account = SignUp.objects.filter(mobileno=phone).first()
         if account:
             return JsonResponse({'status': False, 'success': False, 'message': 'An account already exists with this mobile number. Please sign in.'}, status=409)
+
+        otp_record.is_consumed = True
+        otp_record.save(update_fields=['is_consumed'])
 
         account = SignUp.objects.create(
             mobileno=phone,
@@ -388,6 +417,9 @@ def verify_whatsapp_otp(request):
                 'message': 'No account found with this mobile number. Please sign up first.',
                 'errors': {'mobileno': 'No account found with this mobile number.'}
             }, status=404)
+
+        otp_record.is_consumed = True
+        otp_record.save(update_fields=['is_consumed'])
 
         get_user_model().objects.get_or_create(
             username=phone,

@@ -213,12 +213,17 @@ app.post('/send-otp', requireApiKey, async (req, res) => {
   } catch (err) {
     console.error('[WhatsApp Service] Error in /send-otp:', err.message);
     const isDisconnected = err.code === 'WHATSAPP_DISCONNECTED';
-    return res.status(isDisconnected ? 503 : 500).json({
+    const statusCode = err.statusCode || (isDisconnected ? 503 : 500);
+    const isBadRequest = statusCode === 400 || /bad-request/i.test(String(err.message || ''));
+    const safeMessage = isDisconnected
+      ? 'WhatsApp service is temporarily unavailable. Please scan QR or wait for connection.'
+      : isBadRequest
+      ? (err.statusCode === 400 ? err.message : 'Unable to send WhatsApp OTP to this number. Please check that it is active on WhatsApp.')
+      : `Failed to send WhatsApp OTP: ${err.message}`;
+    return res.status(statusCode === 500 && isBadRequest ? 400 : statusCode).json({
       success: false,
-      message: isDisconnected
-        ? 'WhatsApp service is temporarily unavailable. Please scan QR or wait for connection.'
-        : `Failed to send WhatsApp OTP: ${err.message}`,
-      error: err.code || 'SEND_FAILED',
+      message: safeMessage,
+      error: err.code || (isBadRequest ? 'WHATSAPP_BAD_REQUEST' : 'SEND_FAILED'),
     });
   }
 });
