@@ -301,14 +301,14 @@ export default function WhatsAppManager() {
             </Typography>
           </Stack>
 
-          <Box component="form" onSubmit={handleSendTestOtp} sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.2, mb: 2 }}>
+          <Box component="form" onSubmit={handleSendTestOtp} sx={{ display: 'flex', flexWrap: 'wrap', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.2, mb: 2 }}>
             <TextField
               size="small"
               label="10-digit WhatsApp Number"
               placeholder="e.g. 9084442791"
               value={testPhone}
               onChange={(e) => setTestPhone(e.target.value)}
-              fullWidth
+              sx={{ flex: '1 1 180px' }}
             />
             <TextField
               select
@@ -316,7 +316,7 @@ export default function WhatsAppManager() {
               label="Purpose"
               value={testPurpose}
               onChange={(e) => setTestPurpose(e.target.value)}
-              sx={{ minWidth: 120 }}
+              sx={{ minWidth: 115, flex: '0 0 auto' }}
             >
               <MenuItem value="signup">Signup</MenuItem>
               <MenuItem value="reset">Reset</MenuItem>
@@ -326,7 +326,7 @@ export default function WhatsAppManager() {
               type="submit"
               variant="contained"
               disabled={!online || !connected || Boolean(actionBusy)}
-              sx={{ whiteSpace: 'nowrap' }}
+              sx={{ whiteSpace: 'nowrap', flexShrink: 0, px: 2.5 }}
             >
               {actionBusy === 'test' ? 'Sending...' : 'Send Test OTP'}
             </Button>
