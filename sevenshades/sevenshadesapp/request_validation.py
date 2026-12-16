@@ -231,6 +231,10 @@ ENDPOINT_SCHEMAS = {
         'required': ['mobileno', 'fname'],
         'allowed': {'mobileno', 'fname', 'lname', 'emailid', 'password', 'is_edit', 'address', 'city', 'country', 'postcode', 'address_type'}
     },
+    'admin_analytics_cleanup': {
+        'required': ['mode'],
+        'allowed': {'mode', 'days'}
+    },
     'settlement_detail': {
         'required': ['order_id'],
         'allowed': {'order_id'}

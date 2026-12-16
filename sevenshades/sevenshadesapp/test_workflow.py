@@ -331,3 +331,25 @@ class DoorstepWorkflowTests(TestCase):
         self.assertTrue(any(p['page_path'] == '/productdetailspage?pid=101' for p in data['top_pages']))
         self.assertTrue(any(e['event_name'] == 'add_to_cart' for e in data['top_events']))
         self.assertGreaterEqual(len(data['recent_events']), 2)
+        self.assertIn('funnel', data)
+        self.assertIn('device_split', data)
+
+        # 4. Admin noise is excluded from customer scope and can be cleaned up cleanly
+        noise_payload = {
+            'events': [
+                {
+                    'event_type': 'PAGE_VIEW',
+                    'event_name': 'page_view',
+                    'page_path': '/admindashboard/orders',
+                    'session_id': 'admin-sess-9',
+                    'user_role': 'admin',
+                }
+            ]
+        }
+        self.assertEqual(self.post(self.client, 'analytics_track', noise_payload).status_code, 200)
+        cust_dash = self.admin_client.get('/api/admin_analytics_dashboard?scope=customer').json()['data']
+        self.assertFalse(any(p['page_path'] == '/admindashboard/orders' for p in cust_dash['top_pages']))
+        self.assertEqual(self.post(self.client, 'admin_analytics_cleanup', {'mode': 'admin_noise'}).status_code, 401)
+        clean_res = self.post(self.admin_client, 'admin_analytics_cleanup', {'mode': 'admin_noise'})
+        self.assertEqual(clean_res.status_code, 200)
+        self.assertGreaterEqual(clean_res.json()['deleted_count'], 1)

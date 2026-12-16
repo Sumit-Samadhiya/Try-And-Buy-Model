@@ -182,6 +182,7 @@ urlpatterns = [
     path('api/get_order_analytics', admin_analytics_views.GetOrderAnalytics),
     path('api/analytics_track', admin_analytics_views.TrackAnalyticsEvent),
     path('api/admin_analytics_dashboard', admin_analytics_views.GetAnalyticsDashboard),
+    path('api/admin_analytics_cleanup', admin_analytics_views.CleanupAnalyticsData),
     path('api/list_delivery_zones', admin_workspace_views.ListDeliveryZones),
     path('api/save_delivery_zone', admin_workspace_views.SaveDeliveryZone),
     path('api/delete_delivery_zone', admin_workspace_views.DeleteDeliveryZone),

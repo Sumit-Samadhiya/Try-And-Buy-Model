@@ -48,6 +48,31 @@ function getStoredUserMobile() {
 // Queue for batching events efficiently
 let eventBuffer = [];
 let flushTimeout = null;
+let lastPageKey = '';
+let lastPageTs = 0;
+
+function detectPortal(path) {
+    const p = String(path || '').toLowerCase();
+    if (p.startsWith('/admindashboard') || p.startsWith('/adminlogin')) return 'admin';
+    if (p.startsWith('/delivery')) return 'rider';
+    return 'customer';
+}
+
+function detectDeviceType() {
+    if (typeof window === 'undefined') return 'desktop';
+    return window.innerWidth <= 768 ? 'mobile' : 'desktop';
+}
+
+function detectTrafficSource(referrer) {
+    if (!referrer) return 'Direct';
+    const r = String(referrer).toLowerCase();
+    if (r.includes('doordrape.com') || r.includes('localhost')) return 'Direct';
+    if (r.includes('google.')) return 'Google';
+    if (r.includes('instagram.')) return 'Instagram';
+    if (r.includes('facebook.') || r.includes('fb.')) return 'Facebook';
+    if (r.includes('whatsapp.') || r.includes('wa.me')) return 'WhatsApp';
+    return 'Referral';
+}
 
 function flushEvents() {
     if (eventBuffer.length === 0) return;
@@ -83,7 +108,18 @@ export function trackPageView(pagePath, title = '', properties = {}) {
     if (!hasAnalyticsConsent()) return;
 
     const path = pagePath || (typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/');
+    const now = Date.now();
+    if (path === lastPageKey && now - lastPageTs < 800) {
+        return;
+    }
+    lastPageKey = path;
+    lastPageTs = now;
+
     const pageTitle = title || (typeof document !== 'undefined' ? document.title : '');
+    const referrer = typeof document !== 'undefined' ? document.referrer : '';
+    const portal = detectPortal(path);
+    const deviceType = detectDeviceType();
+    const source = detectTrafficSource(referrer);
 
     // External gtag dispatch if configured
     try {
@@ -91,6 +127,8 @@ export function trackPageView(pagePath, title = '', properties = {}) {
             window.gtag('event', 'page_view', {
                 page_path: path,
                 page_title: pageTitle,
+                portal,
+                device_type: deviceType,
                 ...properties,
             });
         }
@@ -105,7 +143,10 @@ export function trackPageView(pagePath, title = '', properties = {}) {
         session_id: getSessionId(),
         user_mobile: getStoredUserMobile(),
         properties: {
-            referrer: typeof document !== 'undefined' ? document.referrer : '',
+            referrer,
+            source,
+            portal,
+            device_type: deviceType,
             screen_width: typeof window !== 'undefined' ? window.innerWidth : 0,
             screen_height: typeof window !== 'undefined' ? window.innerHeight : 0,
             ...properties,
@@ -122,6 +163,8 @@ export function trackUserEvent(eventName, properties = {}) {
     if (!hasAnalyticsConsent() || !eventName) return;
 
     const path = typeof window !== 'undefined' ? window.location.pathname + window.location.search : '';
+    const portal = detectPortal(path);
+    const deviceType = detectDeviceType();
 
     // External gtag dispatch if configured
     try {
@@ -139,6 +182,8 @@ export function trackUserEvent(eventName, properties = {}) {
         session_id: getSessionId(),
         user_mobile: getStoredUserMobile(),
         properties: {
+            portal,
+            device_type: deviceType,
             ...properties,
         },
     });
