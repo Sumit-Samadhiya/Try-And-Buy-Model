@@ -296,7 +296,8 @@ async function startWhatsApp() {
 
           if (shouldReconnect) {
             reconnectAttempts++;
-            const delay = Math.min(3000 * reconnectAttempts, 15000);
+            const baseDelay = statusCode === 440 ? 6000 : 3000;
+            const delay = Math.min(baseDelay + 3000 * Math.max(0, reconnectAttempts - 1), 20000);
             console.log(`[WhatsApp Service] Reconnecting in ${delay / 1000}s...`);
             if (!reconnectTimer) {
               reconnectTimer = setTimeout(() => {
@@ -498,6 +499,8 @@ async function sendWhatsAppOtp(phoneNumber, otpCode) {
       }
       console.error(`[WhatsApp Service] Failed to send OTP to ${jid}:`, error);
       throw error;
+    } finally {
+      globalThis.__waDiagVerbose = false;
     }
   };
 
@@ -526,9 +529,57 @@ function getStatus() {
   };
 }
 
+async function reconnectWhatsApp({ resetSession = false } = {}) {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  reconnectAttempts = 0;
+
+  if (resetSession) {
+    currentQr = null;
+    isConnected = false;
+    userJid = null;
+    jidCache.clear();
+    sentMessageCache.clear();
+    try {
+      await sock?.logout();
+    } catch (_) {
+      try {
+        sock?.end(undefined);
+      } catch (_) {}
+    }
+    if (activeAuthStore?.clearSession) {
+      await activeAuthStore.clearSession();
+    }
+  } else {
+    isConnected = false;
+    try {
+      sock?.end(undefined);
+    } catch (_) {}
+  }
+
+  sock = null;
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  startWhatsApp().catch((err) => {
+    console.error('[WhatsApp Service] Manual reconnect error:', err);
+  });
+
+  if (resetSession) {
+    const deadline = Date.now() + 5000;
+    while (!currentQr && !isConnected && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  } else {
+    await waitForWhatsAppReady(4000);
+  }
+  return getStatus();
+}
+
 module.exports = {
   startWhatsApp,
   sendWhatsAppOtp,
+  reconnectWhatsApp,
   getStatus,
   getAuthState,
 };

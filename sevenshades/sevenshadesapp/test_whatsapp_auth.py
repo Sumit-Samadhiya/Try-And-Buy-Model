@@ -269,3 +269,67 @@ class WhatsAppAuthTests(TestCase):
         res = self.client.get('/api/auth/whatsapp-warm')
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.json().get('connected'))
+
+    def test_whatsapp_admin_controls_require_admin_auth(self):
+        self.assertEqual(self.client.post('/api/auth/whatsapp-wake', {}, content_type='application/json').status_code, 401)
+        self.assertEqual(self.client.post('/api/auth/whatsapp-reconnect', {'reset_session': False}, content_type='application/json').status_code, 401)
+
+    @patch('sevenshadesapp.whatsapp_auth_views._call_baileys_service')
+    def test_whatsapp_admin_wake_and_reconnect_flow(self, mock_baileys):
+        from .models import AdminLogin
+
+        AdminLogin.objects.create(
+            emailid='wa-admin@example.test',
+            adminname='WA Admin',
+            password=make_password('AdminPass!999')
+        )
+        login_res = self.client.post(
+            '/api/check_admin_login',
+            {'emailid': 'wa-admin@example.test', 'password': 'AdminPass!999'},
+            content_type='application/json'
+        )
+        self.assertEqual(login_res.status_code, 200)
+
+        WhatsAppOtp.objects.create(
+            phone='9084442791',
+            otp_hash=make_password('123456'),
+            expires_at=timezone.now() + timedelta(minutes=5),
+            is_consumed=False,
+        )
+
+        mock_baileys.side_effect = [
+            (200, {'status': 'connected', 'connected': True}),
+            (200, {
+                'isConnected': True,
+                'userJid': '918601364762:1@s.whatsapp.net',
+                'hasQr': False,
+                'qrDataUrl': None,
+                'authStoreType': 'postgres',
+                'waVersion': [2, 3000, 1058448691],
+                'nodeVersion': 'v26.15.0',
+                'memoryMb': 110,
+                'diagnostics': {'lastSendTrace': {'step': 'sent'}},
+            }),
+            (200, {
+                'isConnected': False,
+                'hasQr': True,
+                'currentQr': 'mock-qr-string',
+                'qrDataUrl': 'data:image/png;base64,iVBOR',
+                'message': 'WhatsApp session cleared.',
+            }),
+        ]
+
+        wake_res = self.client.post('/api/auth/whatsapp-wake', {}, content_type='application/json')
+        self.assertEqual(wake_res.status_code, 200)
+        wake_data = wake_res.json()
+        self.assertTrue(wake_data.get('service_online'))
+        self.assertTrue(wake_data.get('is_connected'))
+        self.assertEqual(wake_data.get('auth_store_type'), 'postgres')
+        recent = wake_data.get('otp_stats', {}).get('recent_otps', [])
+        self.assertTrue(any(item['phone_masked'] == '******2791' for item in recent))
+
+        reconn_res = self.client.post('/api/auth/whatsapp-reconnect', {'reset_session': True}, content_type='application/json')
+        self.assertEqual(reconn_res.status_code, 200)
+        reconn_data = reconn_res.json()
+        self.assertTrue(reconn_data.get('has_qr'))
+        self.assertEqual(reconn_data.get('qr_data_url'), 'data:image/png;base64,iVBOR')

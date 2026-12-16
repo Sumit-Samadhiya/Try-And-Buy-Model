@@ -68,6 +68,14 @@ ENDPOINT_SCHEMAS = {
         'required': [],
         'allowed': set()
     },
+    'auth/whatsapp-wake': {
+        'required': [],
+        'allowed': set()
+    },
+    'auth/whatsapp-reconnect': {
+        'required': [],
+        'allowed': {'reset_session'}
+    },
     'fetch_user_address': {
         'required': [],
         'allowed': {'mobile', 'mobileno'}

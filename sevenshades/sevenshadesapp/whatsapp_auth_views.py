@@ -458,18 +458,47 @@ def whatsapp_warm(request):
     })
 
 
-@api_view(['GET'])
-def whatsapp_status(request):
-    """Inspect WhatsApp Baileys service connection status and QR availability."""
+def _mask_phone(phone):
+    digits = str(phone or '')
+    return ('******' + digits[-4:]) if len(digits) >= 4 else '******'
+
+
+def _get_otp_telemetry():
+    now = timezone.now()
+    since_24h = now - timedelta(hours=24)
+    total_24h = WhatsAppOtp.objects.filter(created_at__gte=since_24h).count()
+    verified_24h = WhatsAppOtp.objects.filter(created_at__gte=since_24h, is_consumed=True).count()
+    recent = []
+    for row in WhatsAppOtp.objects.order_by('-created_at')[:10]:
+        recent.append({
+            'id': row.id,
+            'phone_masked': _mask_phone(row.phone),
+            'created_at': row.created_at.isoformat() if row.created_at else None,
+            'expires_at': row.expires_at.isoformat() if row.expires_at else None,
+            'is_consumed': bool(row.is_consumed),
+            'is_expired': bool(row.expires_at and row.expires_at < now),
+            'attempts': int(row.attempts or 0),
+        })
+    return {
+        'total_24h': total_24h,
+        'verified_24h': verified_24h,
+        'recent_otps': recent,
+    }
+
+
+def _build_admin_status_response(status_code, resp, message=None, wake_ms=None):
     service_url = _get_service_url()
-    status_code, resp = _call_baileys_service('status', method='GET', timeout=15)
-    if status_code == 200:
-        return JsonResponse({
+    otp_stats = _get_otp_telemetry()
+    if status_code == 200 and isinstance(resp, dict):
+        payload = {
             'status': True,
             'service_online': True,
             'is_connected': resp.get('isConnected', False),
             'user_jid': resp.get('userJid'),
             'has_qr': resp.get('hasQr', False),
+            'qr_code': resp.get('currentQr'),
+            'qr_data_url': resp.get('qrDataUrl'),
+            'auth_store_type': resp.get('authStoreType'),
             'reconnect_attempts': resp.get('reconnectAttempts', 0),
             'last_disconnect_code': resp.get('lastDisconnectCode'),
             'last_disconnect_error': resp.get('lastDisconnectError'),
@@ -477,16 +506,57 @@ def whatsapp_status(request):
             'node_version': resp.get('nodeVersion'),
             'memory_mb': resp.get('memoryMb'),
             'diagnostics': resp.get('diagnostics'),
-            'qr_code': resp.get('currentQr'),
-            'qr_page_url': f"{service_url}/qr",
-            'service_url': service_url,
-        })
+            'otp_stats': otp_stats,
+        }
+        if message:
+            payload['message'] = message
+        if wake_ms is not None:
+            payload['wake_ms'] = wake_ms
+        return JsonResponse(payload)
     return JsonResponse({
         'status': False,
         'service_online': False,
         'is_connected': False,
-        'message': 'WhatsApp Baileys service is currently offline.',
-        'target_url': service_url,
+        'message': 'WhatsApp Baileys service is currently offline or sleeping.',
         'details': resp.get('message') if isinstance(resp, dict) else str(resp),
-        'help': 'Verify WHATSAPP_SERVICE_URL in Render environment variables.',
+        'target_configured': bool(service_url),
+        'otp_stats': otp_stats,
     }, status=503)
+
+
+@api_view(['GET'])
+def whatsapp_status(request):
+    """Inspect WhatsApp Baileys service connection status, QR data, and OTP telemetry (admin-only)."""
+    status_code, resp = _call_baileys_service('status', method='GET', timeout=15)
+    return _build_admin_status_response(status_code, resp)
+
+
+@api_view(['POST'])
+def whatsapp_wake(request):
+    """Wake the WhatsApp Baileys service if asleep and return current status (admin-only)."""
+    started = time.monotonic()
+    health_code, health_resp = _call_baileys_service('health', method='GET', timeout=35)
+    wake_ms = int((time.monotonic() - started) * 1000)
+    if health_code != 200:
+        return _build_admin_status_response(health_code, health_resp, wake_ms=wake_ms)
+    status_code, resp = _call_baileys_service('status', method='GET', timeout=15)
+    return _build_admin_status_response(
+        status_code,
+        resp,
+        message='WhatsApp server is awake and ready.' if resp.get('isConnected') else 'WhatsApp server is awake. Scan the QR code below to link.',
+        wake_ms=wake_ms,
+    )
+
+
+@api_view(['POST'])
+def whatsapp_reconnect(request):
+    """Reconnect the Baileys socket or unlink and generate a fresh QR code (admin-only)."""
+    reset_session = bool(request.data.get('reset_session'))
+    status_code, resp = _call_baileys_service(
+        'reconnect',
+        {'resetSession': reset_session},
+        method='POST',
+        timeout=30,
+    )
+    msg = resp.get('message') if isinstance(resp, dict) else None
+    return _build_admin_status_response(status_code, resp, message=msg)

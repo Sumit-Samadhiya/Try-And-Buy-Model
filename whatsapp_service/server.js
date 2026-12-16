@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const QRCode = require('qrcode');
-const { startWhatsApp, sendWhatsAppOtp, getStatus } = require('./whatsapp.service');
+const { startWhatsApp, sendWhatsAppOtp, reconnectWhatsApp, getStatus } = require('./whatsapp.service');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -71,16 +71,49 @@ startWhatsApp().catch((err) => {
   console.error('[WhatsApp Service] Startup error:', err);
 });
 
-// Protected status endpoint
-app.get('/status', requireApiKey, (req, res) => {
+async function buildStatusPayload() {
   const status = getStatus();
-  res.json({
+  let qrDataUrl = null;
+  if (status.currentQr && !status.isConnected) {
+    try {
+      qrDataUrl = await QRCode.toDataURL(status.currentQr, { width: 280, margin: 2 });
+    } catch (_) {}
+  }
+  return {
     status: 'ok',
     ...status,
+    qrDataUrl,
     nodeVersion: process.version,
     memoryMb: Math.round(process.memoryUsage().rss / 1048576),
     diagnostics: globalThis.__waDiagnostics || null,
-  });
+  };
+}
+
+// Protected status endpoint
+app.get('/status', requireApiKey, async (req, res) => {
+  res.json(await buildStatusPayload());
+});
+
+// Protected reconnect / session reset endpoint for Django Admin Panel
+app.post('/reconnect', requireApiKey, async (req, res) => {
+  try {
+    const resetSession = Boolean(req.body?.resetSession);
+    await reconnectWhatsApp({ resetSession });
+    const payload = await buildStatusPayload();
+    return res.json({
+      success: true,
+      message: resetSession
+        ? 'WhatsApp session cleared. Scan the new QR code in Admin Panel to link.'
+        : 'WhatsApp socket reconnect initiated.',
+      ...payload,
+    });
+  } catch (err) {
+    console.error('[WhatsApp Service] Error in /reconnect:', err.message);
+    return res.status(500).json({
+      success: false,
+      message: `Failed to reconnect WhatsApp service: ${err.message}`,
+    });
+  }
 });
 
 // Minimal public healthcheck for container orchestration

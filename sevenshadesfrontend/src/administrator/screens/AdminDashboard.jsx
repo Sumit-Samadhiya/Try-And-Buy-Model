@@ -26,6 +26,7 @@ const DisplayAllOrders = lazy(() => import('./DisplayAllOrders'));
 const Dashboard = lazy(() => import('./Dashboard'));
 const PincodeManager = lazy(() => import('./PincodeManager'));
 const UsersManager = lazy(() => import('./UsersManager'));
+const WhatsAppManager = lazy(() => import('./WhatsAppManager'));
 const BudgetBazaarManager = lazy(() => import('./BudgetBazaarManager'));
 const CouponManager = lazy(() => import('./CouponManager'));
 
@@ -64,7 +65,7 @@ const theme = createTheme({
 
 const sections = [
   ['OVERVIEW', [['Quick Dashboard', 'dashboard'], ['Sales Report', 'sales'], ['Support Tickets', 'tickets'], ['Analytics & Tracking', 'analytics']]],
-  ['OPERATIONS', [['Orders', 'orders'], ['Customers & Users', 'users'], ['Payment Recovery', 'payment-recovery'], ['Delivery Ops', 'deliveryops'], ['Pincodes & Zones', 'pincodes']]],
+  ['OPERATIONS', [['Orders', 'orders'], ['Customers & Users', 'users'], ['WhatsApp OTP', 'whatsapp'], ['Payment Recovery', 'payment-recovery'], ['Delivery Ops', 'deliveryops'], ['Pincodes & Zones', 'pincodes']]],
   ['CATALOG', [['Categories', 'category'], ['Subcategories', 'subcategory'], ['Brands', 'brand'], ['Products & Variants', 'displayallproduct'], ['Budget Bazaar Deals', 'budgetbazaar'], ['Coupons & Discounts', 'coupons'], ['Banners', 'banner']]],
 ];
 
@@ -330,6 +331,7 @@ export default function AdminDashboard() {
               <Route element={<PincodeManager />} path="/deliveryzones" />
               <Route element={<DisplayAllOrders />} path="/orders" />
               <Route element={<UsersManager />} path="/users" />
+              <Route element={<WhatsAppManager />} path="/whatsapp" />
               <Route element={<Dashboard />} path="/dashboard" />
               <Route path="*" element={<Navigate to="/admindashboard/dashboard" replace />} />
             </Routes>
