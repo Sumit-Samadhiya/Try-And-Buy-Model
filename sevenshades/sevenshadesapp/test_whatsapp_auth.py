@@ -262,3 +262,10 @@ class WhatsAppAuthTests(TestCase):
         account = SignUp.objects.get(mobileno=new_phone)
         self.assertEqual(account.fname, 'SingleName')
         self.assertEqual(account.lname, '')
+
+    @patch('sevenshadesapp.whatsapp_auth_views._call_baileys_service')
+    def test_whatsapp_warm_is_public(self, mock_baileys):
+        mock_baileys.return_value = (200, {'status': 'connected', 'connected': True})
+        res = self.client.get('/api/auth/whatsapp-warm')
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json().get('connected'))

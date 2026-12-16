@@ -31,7 +31,9 @@ const apiError = error => {
     safeMessage = error.response?.status === 500
       ? 'An unexpected server error occurred. Please try again later.'
       : error.code === 'ECONNABORTED'
-        ? 'The server is taking longer than expected. Please click Refresh to check if your changes were already saved before retrying.'
+        ? (error.config?.url?.includes('auth/')
+            ? 'Verification server is waking up. Please wait a few seconds and try again.'
+            : 'The server is taking longer than expected. Please click Refresh to check if your changes were already saved before retrying.')
         : (responseData.message && typeof responseData.message === 'string' ? responseData.message : 'Unable to connect. Please try again.');
   }
   return {
@@ -116,6 +118,16 @@ export const warmBackend = () => {
   return warmRequest;
 };
 
+let warmWhatsAppRequest;
+export const warmWhatsApp = () => {
+  if (!warmWhatsAppRequest) {
+    warmWhatsAppRequest = api.get('auth/whatsapp-warm', { timeout: 20000 })
+      .catch(() => undefined)
+      .finally(() => { setTimeout(() => { warmWhatsAppRequest = undefined; }, 60000); });
+  }
+  return warmWhatsAppRequest;
+};
+
 let csrfRequest;
 let csrfToken;
 let csrfGeneration = 0;
@@ -148,7 +160,8 @@ const postData = async (url, body) => {
       if (token) headers['X-CSRFToken'] = token;
     }
     const requestBody = body instanceof FormData ? await compressFormDataImages(body) : body;
-    const customTimeout = url.startsWith('intake_photoshoot') ? 150000 : (requestBody instanceof FormData ? 90000 : null);
+    const isWhatsAppAuth = url.startsWith('auth/send-whatsapp-otp') || url.startsWith('auth/verify-whatsapp-otp');
+    const customTimeout = url.startsWith('intake_photoshoot') ? 150000 : (requestBody instanceof FormData ? 90000 : (isWhatsAppAuth ? 45000 : null));
     const targetUrl = useSameOriginApi && url.startsWith('intake_photoshoot') && headers.Authorization
       ? `${serverURL}/api/${url}`
       : url;

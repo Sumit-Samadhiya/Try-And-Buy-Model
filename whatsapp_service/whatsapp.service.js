@@ -255,18 +255,23 @@ async function resolveTargetJid(cleaned, bypassCache = false) {
         jidCache.set(cleaned, { jid: resolved, ts: Date.now() });
         return resolved;
       }
-      if (Array.isArray(results)) {
-        const err = new Error('This mobile number is not registered on WhatsApp. Please use an active WhatsApp number.');
-        err.code = 'WHATSAPP_NOT_REGISTERED';
-        err.statusCode = 400;
-        throw err;
-      }
+      // Note: WhatsApp USync occasionally returns empty lists for valid numbers due to privacy/throttling.
+      // Fall back to standard @s.whatsapp.net JID and let actual message delivery validate reachability.
     } catch (err) {
-      if (err.code === 'WHATSAPP_NOT_REGISTERED') throw err;
       console.warn(`[WhatsApp Service] onWhatsApp lookup failed for ${cleaned}: ${err.message}`);
     }
   }
   return fallbackJid;
+}
+
+async function waitForWhatsAppReady(maxWaitMs = 20000) {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    if (sock && isConnected) return true;
+    if (currentQr && !isConnected) return false;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return Boolean(sock && isConnected);
 }
 
 /**
@@ -276,9 +281,12 @@ async function resolveTargetJid(cleaned, bypassCache = false) {
  */
 async function sendWhatsAppOtp(phoneNumber, otpCode) {
   if (!sock || !isConnected) {
-    const err = new Error('WhatsApp service is not connected. Please scan QR or wait for connection.');
-    err.code = 'WHATSAPP_DISCONNECTED';
-    throw err;
+    const ready = await waitForWhatsAppReady(20000);
+    if (!ready) {
+      const err = new Error('WhatsApp service is not connected. Please scan QR or wait for connection.');
+      err.code = 'WHATSAPP_DISCONNECTED';
+      throw err;
+    }
   }
 
   const cleaned = normalizePhoneDigits(phoneNumber);

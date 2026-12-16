@@ -49,7 +49,7 @@ def _get_service_api_key():
     return str(configured).strip()
 
 
-def _call_baileys_service(endpoint, payload=None, method='POST', timeout=25):
+def _call_baileys_service(endpoint, payload=None, method='POST', timeout=18):
     service_url = _get_service_url()
     url = f"{service_url}/{endpoint.lstrip('/')}"
     data_bytes = json.dumps(payload).encode('utf-8') if payload is not None else None
@@ -445,6 +445,17 @@ def verify_whatsapp_otp(request):
             'user': user_data,
             'data': [user_data],
         })
+
+
+@api_view(['GET'])
+def whatsapp_warm(request):
+    """Lightweight public ping to wake the WhatsApp Baileys service before OTP submission."""
+    status_code, resp = _call_baileys_service('health', method='GET', timeout=12)
+    return JsonResponse({
+        'status': True,
+        'service_online': status_code == 200,
+        'connected': bool(resp.get('connected')) if isinstance(resp, dict) else False,
+    })
 
 
 @api_view(['GET'])

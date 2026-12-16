@@ -43,6 +43,8 @@ urlpatterns = [
     path('api/auth/verify-whatsapp-otp', whatsapp_auth_views.verify_whatsapp_otp),
     path('api/auth/whatsapp-status/', whatsapp_auth_views.whatsapp_status),
     path('api/auth/whatsapp-status', whatsapp_auth_views.whatsapp_status),
+    path('api/auth/whatsapp-warm/', whatsapp_auth_views.whatsapp_warm),
+    path('api/auth/whatsapp-warm', whatsapp_auth_views.whatsapp_warm),
     path('api/admin_payment_recovery', payment_recovery_views.RecoveryQueue),
     path('api/admin_expire_reservations', payment_recovery_views.ExpireReservations),
     path('api/admin_recover_payment', payment_recovery_views.RecoverPayment),

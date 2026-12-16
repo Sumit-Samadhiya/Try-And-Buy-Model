@@ -9,7 +9,7 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import WhatsApp from '@mui/icons-material/WhatsApp';
 import Swal from 'sweetalert2';
-import { postData, clearCachedAccounts, clearCsrfToken, prepareSession } from '../../services/FetchDjangoApiServices';
+import { postData, clearCachedAccounts, clearCsrfToken, prepareSession, warmBackend, warmWhatsApp } from '../../services/FetchDjangoApiServices';
 import { markVerifiedSession } from '../../services/RequireSession';
 import { validateFields } from '../../services/validation';
 import { trackAuthEvent } from '../../services/analytics';
@@ -107,8 +107,10 @@ export default function CustomerAuth({ kind = 'login' }) {
   const pending = useRef(false);
 
   useEffect(() => {
-    prepareSession()?.catch(() => {});
-  }, []);
+    prepareSession?.()?.catch(() => {});
+    warmBackend?.();
+    if (isWhatsApp) warmWhatsApp?.();
+  }, [isWhatsApp]);
 
   // Performance optimization: only tick interval when an active challenge exists
   useEffect(() => {
@@ -126,13 +128,8 @@ export default function CustomerAuth({ kind = 'login' }) {
   }, [errors]);
 
   useEffect(() => {
-    if (message) {
-      drapeyFeedback(
-        severity === 'success'
-          ? 'Your verification code was sent. Check WhatsApp and enter it here.'
-          : message,
-        severity
-      );
+    if (message && severity === 'success') {
+      drapeyFeedback('Your verification code was sent. Check WhatsApp and enter it here.', 'success');
     }
   }, [message, severity]);
 
