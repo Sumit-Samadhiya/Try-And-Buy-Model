@@ -505,6 +505,9 @@ def _build_admin_status_response(status_code, resp, message=None, wake_ms=None):
             'wa_version': resp.get('waVersion'),
             'node_version': resp.get('nodeVersion'),
             'memory_mb': resp.get('memoryMb'),
+            'instance_id': resp.get('instanceId'),
+            'socket_seq': resp.get('socketSeq'),
+            'uptime_sec': resp.get('uptimeSec'),
             'diagnostics': resp.get('diagnostics'),
             'otp_stats': otp_stats,
         }

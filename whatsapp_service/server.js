@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const QRCode = require('qrcode');
-const { startWhatsApp, sendWhatsAppOtp, reconnectWhatsApp, getStatus } = require('./whatsapp.service');
+const { startWhatsApp, sendWhatsAppOtp, reconnectWhatsApp, shutdownWhatsApp, getStatus } = require('./whatsapp.service');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -264,7 +264,24 @@ app.post('/send-otp', requireApiKey, async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`\n🚀 [WhatsApp Service] Listening on http://localhost:${PORT}`);
   console.log(`👉 Open http://localhost:${PORT}/qr in your browser to scan the QR code!`);
 });
+
+let shuttingDown = false;
+async function handleShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[WhatsApp Service] Received ${signal}. Closing socket and server...`);
+  const forceExit = setTimeout(() => process.exit(0), 2000);
+  forceExit.unref?.();
+  try {
+    server.close(() => {});
+    await shutdownWhatsApp();
+  } catch (_) {}
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+process.on('SIGINT', () => handleShutdown('SIGINT'));

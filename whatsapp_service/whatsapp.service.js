@@ -13,6 +13,7 @@ function loadBaileys() {
   return baileysPromise;
 }
 
+const crypto = require('crypto');
 const pino = require('pino');
 const qrcodeTerminal = require('qrcode-terminal');
 const path = require('path');
@@ -24,12 +25,17 @@ const silentLogger = pino({ level: 'silent' });
 const SENT_MESSAGE_TTL_MS = 15 * 60 * 1000;
 const MAX_SENT_CACHE = 500;
 const JID_CACHE_TTL_MS = 10 * 60 * 1000;
+const instanceId = crypto.randomBytes(4).toString('hex');
 
 let sock = null;
 let currentQr = null;
 let isConnected = false;
 let userJid = null;
 let reconnectAttempts = 0;
+let consecutiveConflicts = 0;
+let socketSeq = 0;
+let stabilityTimer = null;
+let isShuttingDown = false;
 let pgPool = null;
 let activeAuthStore = null;
 let startPromise = null;
@@ -119,6 +125,7 @@ async function getAuthState() {
 }
 
 async function startWhatsApp() {
+  if (isShuttingDown) return null;
   if (startPromise) return startPromise;
   startPromise = (async () => {
     try {
@@ -129,10 +136,12 @@ async function startWhatsApp() {
       if (sock) {
         try {
           sock.ev.removeAllListeners();
+          sock.end?.(undefined);
           sock.ws?.close?.();
         } catch (_) {}
         sock = null;
       }
+      socketSeq += 1;
 
       const baileys = await loadBaileys();
       const makeWASocket = baileys.default || baileys.makeWASocket;
@@ -267,15 +276,25 @@ async function startWhatsApp() {
         if (connection === 'open') {
           isConnected = true;
           currentQr = null;
-          reconnectAttempts = 0;
           lastDisconnectCode = null;
           lastDisconnectError = null;
           userJid = sock.user ? sock.user.id : null;
-          console.log(`\n✅ [WhatsApp Service] Connected successfully as ${userJid} (${activeAuthStore.type} session persisted)`);
+          if (stabilityTimer) clearTimeout(stabilityTimer);
+          stabilityTimer = setTimeout(() => {
+            reconnectAttempts = 0;
+            consecutiveConflicts = 0;
+          }, 20000);
+          stabilityTimer.unref?.();
+          console.log(`\n✅ [WhatsApp Service:${instanceId}] Connected successfully as ${userJid} (${activeAuthStore.type} session persisted)`);
         }
 
         if (connection === 'close') {
           isConnected = false;
+          if (stabilityTimer) {
+            clearTimeout(stabilityTimer);
+            stabilityTimer = null;
+          }
+          if (isShuttingDown) return;
           const statusCode = lastDisconnect?.error?.output?.statusCode;
           lastDisconnectCode = statusCode ?? null;
           lastDisconnectError = lastDisconnect?.error?.message || null;
@@ -291,14 +310,20 @@ async function startWhatsApp() {
           const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
           console.log(
-            `⚠️ [WhatsApp Service] Connection closed. Reason code: ${statusCode} (${lastDisconnectError}). Reconnecting: ${shouldReconnect}`
+            `⚠️ [WhatsApp Service:${instanceId}] Connection closed. Reason code: ${statusCode} (${lastDisconnectError}). Reconnecting: ${shouldReconnect}`
           );
 
           if (shouldReconnect) {
             reconnectAttempts++;
-            const baseDelay = statusCode === 440 ? 6000 : 3000;
-            const delay = Math.min(baseDelay + 3000 * Math.max(0, reconnectAttempts - 1), 20000);
-            console.log(`[WhatsApp Service] Reconnecting in ${delay / 1000}s...`);
+            if (statusCode === 440) {
+              consecutiveConflicts++;
+            } else {
+              consecutiveConflicts = 0;
+            }
+            const delay = statusCode === 440
+              ? Math.min(7000 + Math.floor(Math.random() * 5000) + 4000 * Math.min(consecutiveConflicts - 1, 5), 35000)
+              : Math.min(3000 + 3000 * Math.max(0, reconnectAttempts - 1), 20000);
+            console.log(`[WhatsApp Service:${instanceId}] Reconnecting in ${Math.round(delay / 1000)}s...`);
             if (!reconnectTimer) {
               reconnectTimer = setTimeout(() => {
                 reconnectTimer = null;
@@ -526,6 +551,9 @@ function getStatus() {
     lastDisconnectError,
     waVersion: activeWaVersion || 'bundled',
     authStoreType: activeAuthStore?.type || 'unknown',
+    instanceId,
+    socketSeq,
+    uptimeSec: Math.round(process.uptime()),
   };
 }
 
@@ -535,13 +563,14 @@ async function reconnectWhatsApp({ resetSession = false } = {}) {
     reconnectTimer = null;
   }
   reconnectAttempts = 0;
+  consecutiveConflicts = 0;
 
   if (resetSession) {
     currentQr = null;
     isConnected = false;
     userJid = null;
     jidCache.clear();
-    sentMessageCache.clear();
+    sentMessages.clear();
     try {
       await sock?.logout();
     } catch (_) {
@@ -555,7 +584,9 @@ async function reconnectWhatsApp({ resetSession = false } = {}) {
   } else {
     isConnected = false;
     try {
+      sock?.ev?.removeAllListeners?.();
       sock?.end(undefined);
+      sock?.ws?.close?.();
     } catch (_) {}
   }
 
@@ -576,10 +607,37 @@ async function reconnectWhatsApp({ resetSession = false } = {}) {
   return getStatus();
 }
 
+async function shutdownWhatsApp() {
+  isShuttingDown = true;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (stabilityTimer) {
+    clearTimeout(stabilityTimer);
+    stabilityTimer = null;
+  }
+  if (sock) {
+    try {
+      sock.ev?.removeAllListeners?.();
+      sock.end?.(undefined);
+      sock.ws?.close?.();
+    } catch (_) {}
+    sock = null;
+  }
+  if (pgPool) {
+    try {
+      await pgPool.end();
+    } catch (_) {}
+    pgPool = null;
+  }
+}
+
 module.exports = {
   startWhatsApp,
   sendWhatsAppOtp,
   reconnectWhatsApp,
+  shutdownWhatsApp,
   getStatus,
   getAuthState,
 };
