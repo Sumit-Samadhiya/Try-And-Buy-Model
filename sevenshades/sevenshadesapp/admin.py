@@ -1,10 +1,100 @@
+from django import forms
 from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from sevenshadesapp.models import (
+    SignUp, UserAddress, AdminLogin, WhatsAppOtp,
     WalletAccount, TryOrder, TryOrderItem, FinalOrder, FinalOrderItem,
     DeliveryRider, DeliveryAssignment, DeliveryBatch, DeliveryZone,
     ExcludedArea, SupportTicket, Product, ProductDetails, MainCategory,
     MySubCategory, Brands, Banner, ProductReview
 )
+
+
+class SignUpAdminForm(forms.ModelForm):
+    new_password = forms.CharField(
+        required=False,
+        widget=forms.PasswordInput(render_value=False),
+        help_text='Leave blank when editing to keep existing password; required when creating a new user.',
+    )
+
+    class Meta:
+        model = SignUp
+        fields = ('mobileno', 'fname', 'lname', 'emailid')
+
+    def clean_emailid(self):
+        val = (self.cleaned_data.get('emailid') or '').strip().lower()
+        return val or None
+
+    def clean(self):
+        cleaned = super().clean()
+        if not self.instance.pk and not cleaned.get('new_password'):
+            self.add_error('new_password', 'Enter a password when creating a new customer.')
+        return cleaned
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        raw_pwd = self.cleaned_data.get('new_password')
+        if raw_pwd:
+            instance.password = make_password(raw_pwd)
+        if commit:
+            instance.save()
+            get_user_model().objects.update_or_create(
+                username=instance.mobileno,
+                defaults={
+                    'first_name': instance.fname,
+                    'last_name': instance.lname,
+                    'email': instance.emailid or '',
+                    'password': instance.password,
+                },
+            )
+        return instance
+
+
+class UserAddressInline(admin.TabularInline):
+    model = UserAddress
+    extra = 0
+    fields = ('address_type', 'address', 'city', 'postcode', 'country', 'latitude', 'longitude')
+
+
+@admin.register(SignUp)
+class SignUpAdmin(admin.ModelAdmin):
+    form = SignUpAdminForm
+    list_display = ('mobileno', 'fname', 'lname', 'emailid')
+    search_fields = ('mobileno', 'fname', 'lname', 'emailid')
+    inlines = (UserAddressInline,)
+
+    def get_readonly_fields(self, request, obj=None):
+        return ('mobileno',) if obj else ()
+
+
+@admin.register(UserAddress)
+class UserAddressAdmin(admin.ModelAdmin):
+    list_display = ('id', 'mobileno', 'address_type', 'address', 'city', 'postcode', 'country')
+    list_filter = ('address_type', 'city', 'country')
+    search_fields = ('mobileno__mobileno', 'mobileno__fname', 'address', 'city', 'postcode')
+
+
+@admin.register(AdminLogin)
+class AdminLoginAdmin(admin.ModelAdmin):
+    list_display = ('id', 'adminname', 'emailid', 'mobileno')
+    search_fields = ('adminname', 'emailid', 'mobileno')
+    exclude = ('password',)
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(WhatsAppOtp)
+class WhatsAppOtpAdmin(admin.ModelAdmin):
+    list_display = ('id', 'phone', 'attempts', 'is_consumed', 'created_at', 'expires_at')
+    list_filter = ('is_consumed',)
+    search_fields = ('phone',)
+    readonly_fields = ('phone', 'attempts', 'is_consumed', 'created_at', 'expires_at')
+    exclude = ('otp_hash',)
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(TryOrder)

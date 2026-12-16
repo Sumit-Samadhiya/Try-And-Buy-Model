@@ -1,15 +1,19 @@
 from datetime import date, datetime, time, timedelta
 from functools import wraps
 import re
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q, F, Sum, Case, When, Value, CharField
+from django.db.models import Q, F, Sum, Count, Max, Case, When, Value, CharField
 from django.db.models.functions import Coalesce
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from rest_framework.decorators import api_view
-from .models import TryOrder, FinalOrder, SignUp, DeliveryRider, Product, ProductDetails, SupportTicket, DeliveryZone, ExcludedArea, BudgetDeal, MainCategory, MySubCategory, CategoryShowcaseItem, ExploreCategoryItem
+from .models import TryOrder, FinalOrder, SignUp, UserAddress, DeliveryRider, Product, ProductDetails, SupportTicket, DeliveryZone, ExcludedArea, BudgetDeal, MainCategory, MySubCategory, CategoryShowcaseItem, ExploreCategoryItem
 
 from .security import failure
 
@@ -1069,3 +1073,199 @@ def Admin_Catalog_Export(request):
     except Exception as e:
         logger.exception('Admin_Catalog_Export error: %s', e)
         return failure('Failed to export catalog.', 500)
+
+
+@api_view(['GET'])
+@query_errors
+def Admin_Users_List(request):
+    """List registered customers with saved address and order counts for the admin panel."""
+    rows = SignUp.objects.all().order_by('fname', 'mobileno')
+    query = request.GET.get('q', '').strip()
+    if len(query) > 120:
+        raise ValueError('search')
+    if query:
+        rows = rows.filter(
+            Q(mobileno__icontains=query) |
+            Q(fname__icontains=query) |
+            Q(lname__icontains=query) |
+            Q(emailid__icontains=query)
+        )
+
+    total = rows.count()
+    selected, number, size = page(request, rows)
+    mobiles = [row.mobileno for row in selected]
+
+    addresses_by_mobile = {}
+    for addr in UserAddress.objects.filter(mobileno_id__in=mobiles).order_by('-id'):
+        addresses_by_mobile.setdefault(addr.mobileno_id, []).append({
+            'id': addr.id,
+            'address': addr.address,
+            'city': addr.city,
+            'country': addr.country,
+            'postcode': addr.postcode,
+            'address_type': addr.address_type,
+        })
+
+    orders_by_mobile = {
+        row['mobileno']: {
+            'orders_count': row['orders_count'],
+            'last_order_at': row['last_order_at'].isoformat() if row['last_order_at'] else None,
+        }
+        for row in TryOrder.objects.filter(mobileno__in=mobiles)
+        .values('mobileno')
+        .annotate(orders_count=Count('id'), last_order_at=Max('created_at'))
+    }
+
+    data = []
+    for user in selected:
+        addrs = addresses_by_mobile.get(user.mobileno, [])
+        order_meta = orders_by_mobile.get(user.mobileno, {'orders_count': 0, 'last_order_at': None})
+        data.append({
+            'mobileno': user.mobileno,
+            'fname': user.fname,
+            'lname': user.lname,
+            'emailid': user.emailid or '',
+            'addresses_count': len(addrs),
+            'addresses': addrs,
+            'orders_count': order_meta['orders_count'],
+            'last_order_at': order_meta['last_order_at'],
+        })
+
+    total_all = SignUp.objects.count()
+    summary = {
+        'total_users': total_all,
+        'with_email': SignUp.objects.exclude(emailid__isnull=True).exclude(emailid='').count(),
+        'with_addresses': UserAddress.objects.values('mobileno').distinct().count(),
+        'with_orders': TryOrder.objects.values('mobileno').distinct().count(),
+    }
+
+    return JsonResponse({
+        'status': True,
+        'data': data,
+        'summary': summary,
+        'total': total,
+        'page': number,
+        'page_size': size,
+    })
+
+
+@api_view(['POST'])
+@transaction.atomic
+def Admin_User_Save(request):
+    """Create or update a registered customer record (and optional address) in backend DB."""
+    data = request.data
+    mobile = re.sub(r'\D', '', str(data.get('mobileno') or '').strip())
+    if len(mobile) == 11 and mobile.startswith('0'):
+        mobile = mobile[1:]
+    elif len(mobile) == 12 and mobile.startswith('91'):
+        mobile = mobile[2:]
+
+    if not re.fullmatch(r'[6-9][0-9]{9}', mobile):
+        return failure('Enter a valid 10-digit Indian mobile number.', 400)
+
+    fname = str(data.get('fname') or '').strip()
+    lname = str(data.get('lname') or '').strip()
+    raw_email = str(data.get('emailid') or '').strip().lower()
+    clean_email = raw_email or None
+    password = str(data.get('password') or '')
+    is_edit = bool(data.get('is_edit'))
+
+    if not fname:
+        return failure('First name is required.', 400)
+
+    existing = SignUp.objects.select_for_update().filter(mobileno=mobile).first()
+    if not existing and is_edit:
+        return failure('Customer account not found.', 404)
+    if existing and not is_edit and data.get('is_edit') is False:
+        return failure('A customer with this mobile number already exists.', 409)
+
+    if clean_email:
+        email_conflict = SignUp.objects.filter(emailid__iexact=clean_email)
+        if existing:
+            email_conflict = email_conflict.exclude(pk=existing.pk)
+        if email_conflict.exists():
+            return JsonResponse({
+                'status': False,
+                'message': 'An account with this email address already exists.',
+                'errors': {'emailid': 'An account with this email address already exists.'},
+            }, status=409)
+
+    if not existing and not password:
+        return JsonResponse({
+            'status': False,
+            'message': 'Password is required when creating a new customer.',
+            'errors': {'password': 'Password is required for a new user.'},
+        }, status=400)
+
+    if password:
+        if len(password) < 8 or password.isdigit():
+            return JsonResponse({
+                'status': False,
+                'message': 'Use at least 8 characters and avoid a numeric-only password.',
+                'errors': {'password': 'Use at least 8 characters; avoid a numeric-only password.'},
+            }, status=400)
+        try:
+            validate_password(password)
+        except ValidationError as exc:
+            msg = ' '.join(exc.messages)
+            return JsonResponse({
+                'status': False,
+                'message': msg,
+                'errors': {'password': msg},
+            }, status=400)
+
+    if existing:
+        existing.fname = fname
+        existing.lname = lname
+        existing.emailid = clean_email
+        if password:
+            existing.password = make_password(password)
+        existing.save()
+        account = existing
+        created = False
+    else:
+        account = SignUp.objects.create(
+            mobileno=mobile,
+            fname=fname,
+            lname=lname,
+            emailid=clean_email,
+            password=make_password(password),
+        )
+        created = True
+
+    get_user_model().objects.update_or_create(
+        username=mobile,
+        defaults={
+            'first_name': account.fname,
+            'last_name': account.lname,
+            'email': account.emailid or '',
+            'password': account.password,
+        },
+    )
+
+    address_text = str(data.get('address') or '').strip()
+    city = str(data.get('city') or '').strip()
+    postcode = str(data.get('postcode') or '').strip()
+    country = str(data.get('country') or 'India').strip() or 'India'
+    address_type = str(data.get('address_type') or 'Residential').strip() or 'Residential'
+    if address_text and city and postcode:
+        UserAddress.objects.create(
+            mobileno=account,
+            address=address_text,
+            city=city,
+            country=country,
+            postcode=postcode,
+            address_type=address_type,
+        )
+
+    return JsonResponse({
+        'status': True,
+        'created': created,
+        'message': 'Customer created and saved to backend.' if created else 'Customer details saved to backend.',
+        'data': {
+            'mobileno': account.mobileno,
+            'fname': account.fname,
+            'lname': account.lname,
+            'emailid': account.emailid or '',
+        },
+    })

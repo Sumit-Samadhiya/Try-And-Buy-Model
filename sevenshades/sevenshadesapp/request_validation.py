@@ -215,6 +215,14 @@ ENDPOINT_SCHEMAS = {
         'required': ['status'],
         'allowed': {'id', 'ticket_id', 'version', 'status', 'priority', 'response', 'resolution'}
     },
+    'admin_users_list': {
+        'required': [],
+        'allowed': {'page', 'page_size', 'q'}
+    },
+    'admin_user_save': {
+        'required': ['mobileno', 'fname'],
+        'allowed': {'mobileno', 'fname', 'lname', 'emailid', 'password', 'is_edit', 'address', 'city', 'country', 'postcode', 'address_type'}
+    },
     'settlement_detail': {
         'required': ['order_id'],
         'allowed': {'order_id'}
@@ -589,7 +597,7 @@ def validate_request(endpoint, data, files):
         # Text fields
         if key in TEXT_LIMITS:
             max_len = TEXT_LIMITS[key]
-            allow_blank_text = key in ('review_text', 'bannerdescription', 'notes', 'resolution', 'landmark', 'reason', 'sku', 'description', 'keywords', 'search', 'q', 'query') or (key == 'lname' and endpoint == 'auth/verify-whatsapp-otp')
+            allow_blank_text = key in ('review_text', 'bannerdescription', 'notes', 'resolution', 'landmark', 'reason', 'sku', 'description', 'keywords', 'search', 'q', 'query') or (key == 'lname' and endpoint in ('auth/verify-whatsapp-otp', 'admin_user_save'))
             if not isinstance(value, str):
                 errors[key] = [f'Must be a text string up to {max_len} characters.']
             elif len(value) > max_len:
@@ -606,7 +614,9 @@ def validate_request(endpoint, data, files):
 
         # Email addresses
         if key in ('emailid', 'email'):
-            if not isinstance(value, str) or len(value) > 70:
+            if endpoint in ('auth/verify-whatsapp-otp', 'admin_user_save') and (value is None or (isinstance(value, str) and not value.strip())):
+                pass
+            elif not isinstance(value, str) or len(value) > 70:
                 errors[key] = ['Enter a valid email address (up to 70 characters).']
             else:
                 try:
@@ -685,7 +695,7 @@ def validate_request(endpoint, data, files):
                     errors[key] = [f'Must be a valid decimal number between {min_val} and {max_val}.']
 
         # Boolean flags
-        if key in ('tag_intact', 'is_active', 'trial_fee_paid', 'for_both'):
+        if key in ('tag_intact', 'is_active', 'trial_fee_paid', 'for_both', 'is_edit'):
             if type(value) is not bool and value not in ('true', 'false', 'True', 'False', 1, 0, '1', '0'):
                 errors[key] = ['Must be a boolean (true/false).']
 

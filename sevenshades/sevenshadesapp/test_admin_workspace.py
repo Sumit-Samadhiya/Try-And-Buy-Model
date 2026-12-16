@@ -160,3 +160,57 @@ class AdminWorkspaceTests(TestCase):
             self.assertIn('Anarkali - Wine M', csv_text)
             self.assertIn(f'https://doordrape.com/media/{img_path}', csv_text)
             self.assertTrue(Path(media_dir, img_path).exists())
+
+    def test_django_admin_registers_users_and_addresses(self):
+        from django.contrib import admin as dj_admin
+        from .models import UserAddress, WhatsAppOtp
+        for model in (SignUp, UserAddress, AdminLogin, WhatsAppOtp):
+            self.assertIn(model, dj_admin.site._registry)
+
+    def test_admin_users_list_and_save_customer_records(self):
+        from .models import UserAddress
+        anon = APIClient(enforce_csrf_checks=True)
+        self.assertEqual(anon.get('/api/admin_users_list').status_code, 401)
+        customer_client = self.login('customer')
+        self.assertEqual(customer_client.get('/api/admin_users_list').status_code, 403)
+        self.assertEqual(self.post(customer_client, 'admin_user_save', {'mobileno': '9000000099', 'fname': 'Hacker', 'password': 'StrongPassword!99'}).status_code, 403)
+
+        admin = self.login('admin')
+        create_res = self.post(admin, 'admin_user_save', {
+            'mobileno': '9111222444',
+            'fname': 'Aarav',
+            'lname': '',
+            'emailid': 'aarav@example.test',
+            'password': 'StrongPassword!99',
+            'is_edit': False,
+            'address': '14 Civil Lines',
+            'city': 'Jhansi',
+            'postcode': '284001',
+            'address_type': 'Residential',
+        })
+        self.assertEqual(create_res.status_code, 200, create_res.content)
+        self.assertTrue(create_res.json()['created'])
+        saved = SignUp.objects.get(pk='9111222444')
+        self.assertEqual(saved.fname, 'Aarav')
+        self.assertEqual(UserAddress.objects.filter(mobileno=saved, postcode='284001').count(), 1)
+
+        list_res = admin.get('/api/admin_users_list', {'q': 'Aarav'})
+        self.assertEqual(list_res.status_code, 200)
+        payload = list_res.json()
+        self.assertEqual(payload['total'], 1)
+        row = payload['data'][0]
+        self.assertEqual(row['mobileno'], '9111222444')
+        self.assertEqual(row['addresses_count'], 1)
+        self.assertNotIn('password', row)
+
+        edit_res = self.post(admin, 'admin_user_save', {
+            'mobileno': '9111222444',
+            'fname': 'Aarav Updated',
+            'lname': 'Verma',
+            'emailid': '',
+            'is_edit': True,
+        })
+        self.assertEqual(edit_res.status_code, 200, edit_res.content)
+        saved.refresh_from_db()
+        self.assertEqual(saved.fname, 'Aarav Updated')
+        self.assertIsNone(saved.emailid)

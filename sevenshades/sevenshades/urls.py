@@ -51,6 +51,8 @@ urlpatterns = [
     path('api/admin_sales_report', admin_workspace_views.SalesReport),
     path('api/admin_tickets', admin_workspace_views.AdminTickets),
     path('api/admin_ticket_update', admin_workspace_views.UpdateTicket),
+    path('api/admin_users_list', admin_workspace_views.Admin_Users_List),
+    path('api/admin_user_save', admin_workspace_views.Admin_User_Save),
     path('api/admin_delivery_zones', admin_workspace_views.ListDeliveryZones),
     path('api/admin_delivery_zone_save', admin_workspace_views.SaveDeliveryZone),
     path('api/admin_delivery_zone_delete', admin_workspace_views.DeleteDeliveryZone),
