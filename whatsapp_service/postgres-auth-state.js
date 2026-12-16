@@ -6,7 +6,14 @@
  */
 
 const { Pool } = require('pg');
-const { BufferJSON, initAuthCreds, proto } = require('@whiskeysockets/baileys');
+
+let baileysPromise;
+function loadBaileys() {
+  if (!baileysPromise) {
+    baileysPromise = import('@whiskeysockets/baileys');
+  }
+  return baileysPromise;
+}
 
 /**
  * Initializes the PostgreSQL pool and ensures the whatsapp_sessions table exists.
@@ -51,6 +58,8 @@ async function createPostgresPool(connectionString) {
  * @returns {Promise<{state: {creds: any, keys: {get: Function, set: Function}}, saveCreds: Function, clearSession: Function, hasExistingSession: Function, type: string}>}
  */
 async function usePostgresAuthState(pool) {
+  const { BufferJSON, initAuthCreds, proto } = await loadBaileys();
+
   const writeData = async (data, sessionId) => {
     try {
       const serialized = JSON.stringify(data, BufferJSON.replacer);
@@ -181,6 +190,11 @@ async function usePostgresAuthState(pool) {
                 }
               }
             }
+          });
+        },
+        clear: async () => {
+          return enqueueWrite(async () => {
+            await pool.query("DELETE FROM whatsapp_sessions WHERE session_id <> 'creds'");
           });
         },
       },

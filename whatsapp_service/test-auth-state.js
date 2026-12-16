@@ -4,10 +4,10 @@
  */
 
 const assert = require('assert');
-const { BufferJSON, initAuthCreds, proto } = require('@whiskeysockets/baileys');
 const { usePostgresAuthState } = require('./postgres-auth-state');
 
 async function runTests() {
+  const { BufferJSON } = await import('@whiskeysockets/baileys');
   console.log('🧪 Starting PostgreSQL Baileys Auth State Store Tests...\n');
 
   // In-memory mock PostgreSQL table to simulate real Postgres DB behavior

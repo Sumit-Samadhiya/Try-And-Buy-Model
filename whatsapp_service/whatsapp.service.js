@@ -5,13 +5,14 @@
  * auto-reconnection, and sending OTP messages.
  */
 
-const {
-  default: makeWASocket,
-  DisconnectReason,
-  useMultiFileAuthState,
-  fetchLatestBaileysVersion,
-  makeCacheableSignalKeyStore,
-} = require('@whiskeysockets/baileys');
+let baileysPromise;
+function loadBaileys() {
+  if (!baileysPromise) {
+    baileysPromise = import('@whiskeysockets/baileys');
+  }
+  return baileysPromise;
+}
+
 const pino = require('pino');
 const qrcodeTerminal = require('qrcode-terminal');
 const path = require('path');
@@ -92,6 +93,7 @@ async function getAuthState() {
     console.log('[WhatsApp Service] ℹ️ DATABASE_URL not detected. Using local filesystem auth store.');
   }
 
+  const { useMultiFileAuthState } = await loadBaileys();
   // Filesystem fallback
   if (!fs.existsSync(AUTH_FOLDER)) {
     fs.mkdirSync(AUTH_FOLDER, { recursive: true });
@@ -128,6 +130,10 @@ async function startWhatsApp() {
         } catch (_) {}
         sock = null;
       }
+
+      const baileys = await loadBaileys();
+      const makeWASocket = baileys.default || baileys.makeWASocket;
+      const { DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore } = baileys;
 
       activeAuthStore = await getAuthState();
       const { state, saveCreds } = activeAuthStore;
