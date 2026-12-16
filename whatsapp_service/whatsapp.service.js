@@ -138,6 +138,86 @@ async function startWhatsApp() {
       const makeWASocket = baileys.default || baileys.makeWASocket;
       const { DisconnectReason, makeCacheableSignalKeyStore } = baileys;
 
+      if (!globalThis.__waDiagnostics) {
+        globalThis.__waDiagnostics = {
+          previousDisconnect: null,
+          lastSendTrace: null,
+          lastFatalError: null,
+          baileysLogs: [],
+        };
+      }
+      if (!globalThis.__waProcessHooks) {
+        globalThis.__waProcessHooks = true;
+        process.on('uncaughtException', (err) => {
+          console.error('❌ [WhatsApp Service] uncaughtException:', err);
+          if (globalThis.__waDiagnostics) {
+            globalThis.__waDiagnostics.lastFatalError = {
+              type: 'uncaughtException',
+              message: String(err?.message || err),
+              stack: String(err?.stack || '').slice(0, 800),
+              at: new Date().toISOString(),
+            };
+          }
+        });
+        process.on('unhandledRejection', (reason) => {
+          console.error('❌ [WhatsApp Service] unhandledRejection:', reason);
+          if (globalThis.__waDiagnostics) {
+            globalThis.__waDiagnostics.lastFatalError = {
+              type: 'unhandledRejection',
+              message: String(reason?.message || reason),
+              stack: String(reason?.stack || '').slice(0, 800),
+              at: new Date().toISOString(),
+            };
+          }
+        });
+      }
+
+      const recordBaileysLog = (level, args) => {
+        try {
+          const text = args
+            .map((a) => {
+              if (typeof a === 'string') return a;
+              if (a instanceof Error) return `${a.name}: ${a.message}`;
+              try {
+                return JSON.stringify(a);
+              } catch {
+                return String(a);
+              }
+            })
+            .join(' ')
+            .slice(0, 500);
+          if (level === 'error' || level === 'fatal' || level === 'warn') {
+            console.warn(`[Baileys:${level}]`, text);
+          }
+          const logs = globalThis.__waDiagnostics.baileysLogs;
+          logs.push({ level, text, at: new Date().toISOString() });
+          if (logs.length > 20) logs.shift();
+        } catch {
+          // ignore logging errors
+        }
+      };
+      const createDiagLogger = (bindings = {}) => ({
+        level: 'info',
+        child(extra) {
+          return createDiagLogger({ ...bindings, ...(extra || {}) });
+        },
+        trace() {},
+        debug() {},
+        info(...args) {
+          if (globalThis.__waDiagVerbose) recordBaileysLog('info', [bindings, ...args]);
+        },
+        warn(...args) {
+          recordBaileysLog('warn', [bindings, ...args]);
+        },
+        error(...args) {
+          recordBaileysLog('error', [bindings, ...args]);
+        },
+        fatal(...args) {
+          recordBaileysLog('fatal', [bindings, ...args]);
+        },
+      });
+      const diagLogger = createDiagLogger();
+
       activeAuthStore = await getAuthState();
       const { state, saveCreds } = activeAuthStore;
       // Use Baileys 7.2.3's bundled protococktail-matched WhatsApp Web version to avoid protocol mismatch
@@ -157,11 +237,11 @@ async function startWhatsApp() {
 
       sock = makeWASocket({
         ...(activeWaVersion ? { version: activeWaVersion } : {}),
-        logger: silentLogger,
+        logger: diagLogger,
         printQRInTerminal: false,
         auth: {
           creds: state.creds,
-          keys: makeCacheableSignalKeyStore(state.keys, silentLogger),
+          keys: makeCacheableSignalKeyStore(state.keys, diagLogger),
         },
         getMessage: async (key) => getRememberedMessage(key),
         markOnlineOnConnect: false,
@@ -199,6 +279,15 @@ async function startWhatsApp() {
           const statusCode = lastDisconnect?.error?.output?.statusCode;
           lastDisconnectCode = statusCode ?? null;
           lastDisconnectError = lastDisconnect?.error?.message || null;
+          globalThis.__waDiagnostics.previousDisconnect = {
+            code: lastDisconnectCode,
+            error: lastDisconnectError,
+            data: lastDisconnect?.error?.data ?? null,
+            payload: lastDisconnect?.error?.output?.payload ?? null,
+            stack: String(lastDisconnect?.error?.stack || '').slice(0, 600),
+            at: new Date().toISOString(),
+          };
+          console.error('❌ [WhatsApp Service] connection.close detail:', globalThis.__waDiagnostics.previousDisconnect);
           const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
           console.log(
@@ -320,11 +409,38 @@ async function sendWhatsAppOtp(phoneNumber, otpCode) {
   }
 
   const runSend = async () => {
+    const diag = (globalThis.__waDiagnostics = globalThis.__waDiagnostics || {
+      previousDisconnect: null,
+      lastSendTrace: null,
+      lastFatalError: null,
+      baileysLogs: [],
+    });
+    diag.lastSendTrace = {
+      at: new Date().toISOString(),
+      step: 'resolveTargetJid',
+      cleaned,
+      userJid,
+      isConnected,
+    };
+    globalThis.__waDiagVerbose = true;
     const jid = await resolveTargetJid(cleaned);
     const messageText = `Your verification code is: ${otpCode}. Valid for 5 minutes. Please do not share this code.`;
 
     const attemptSend = async (targetJid) => {
+      diag.lastSendTrace = {
+        at: new Date().toISOString(),
+        step: 'sendMessage',
+        targetJid,
+        isConnected,
+        hasSockUser: Boolean(sock?.user),
+      };
       const sent = await sock.sendMessage(targetJid, { text: messageText });
+      diag.lastSendTrace = {
+        at: new Date().toISOString(),
+        step: 'sent',
+        targetJid,
+        keyId: sent?.key?.id || null,
+      };
       if (sent?.key?.id && sent?.message) {
         rememberSentMessage(sent.key.id, sent.message);
       }
@@ -340,6 +456,18 @@ async function sendWhatsAppOtp(phoneNumber, otpCode) {
       return await attemptSend(jid);
     } catch (error) {
       const errText = String(error?.message || '');
+      diag.lastSendTrace = {
+        at: new Date().toISOString(),
+        step: 'error',
+        targetJid: jid,
+        errorName: error?.name || null,
+        errorMessage: errText,
+        boomCode: error?.output?.statusCode ?? null,
+        boomPayload: error?.output?.payload ?? null,
+        data: error?.data ?? null,
+        stack: String(error?.stack || '').slice(0, 800),
+      };
+      console.error('❌ [WhatsApp Service] attemptSend error:', diag.lastSendTrace);
       const isConnectionClosed = /connection closed|timed out|not authenticated/i.test(errText);
       if (isConnectionClosed) {
         console.warn(`[WhatsApp Service] Transient socket error sending to ${jid}: ${errText}. Waiting for reconnect...`);

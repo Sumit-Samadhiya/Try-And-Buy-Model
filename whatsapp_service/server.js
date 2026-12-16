@@ -77,6 +77,9 @@ app.get('/status', requireApiKey, (req, res) => {
   res.json({
     status: 'ok',
     ...status,
+    nodeVersion: process.version,
+    memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+    diagnostics: globalThis.__waDiagnostics || null,
   });
 });
 
