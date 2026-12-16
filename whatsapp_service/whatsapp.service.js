@@ -34,6 +34,9 @@ let pgPool = null;
 let activeAuthStore = null;
 let startPromise = null;
 let reconnectTimer = null;
+let lastDisconnectCode = null;
+let lastDisconnectError = null;
+let activeWaVersion = null;
 
 // Cache recently sent messages so Baileys can answer Signal decryption retry receipts
 const sentMessages = new Map();
@@ -133,18 +136,27 @@ async function startWhatsApp() {
 
       const baileys = await loadBaileys();
       const makeWASocket = baileys.default || baileys.makeWASocket;
-      const { DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore } = baileys;
+      const { DisconnectReason, makeCacheableSignalKeyStore } = baileys;
 
       activeAuthStore = await getAuthState();
       const { state, saveCreds } = activeAuthStore;
-      const { version, isLatest } = await fetchLatestBaileysVersion();
+      // Use Baileys 7.2.3's bundled protococktail-matched WhatsApp Web version to avoid protocol mismatch
+      activeWaVersion = undefined;
+      if (typeof baileys.fetchLatestWaWebVersion === 'function') {
+        try {
+          const { version, isLatest } = await baileys.fetchLatestWaWebVersion();
+          if (Array.isArray(version) && version.length === 3) {
+            activeWaVersion = version;
+          }
+        } catch (_) {}
+      }
 
       console.log(
-        `[WhatsApp Service] Starting Baileys (${activeAuthStore.type.toUpperCase()} auth, WA version: ${version.join('.')}, isLatest: ${isLatest})...`
+        `[WhatsApp Service] Starting Baileys 7.2.3 (${activeAuthStore.type.toUpperCase()} auth${activeWaVersion ? `, WA version: ${activeWaVersion.join('.')}` : ''})...`
       );
 
       sock = makeWASocket({
-        version,
+        ...(activeWaVersion ? { version: activeWaVersion } : {}),
         logger: silentLogger,
         printQRInTerminal: false,
         auth: {
@@ -176,6 +188,8 @@ async function startWhatsApp() {
           isConnected = true;
           currentQr = null;
           reconnectAttempts = 0;
+          lastDisconnectCode = null;
+          lastDisconnectError = null;
           userJid = sock.user ? sock.user.id : null;
           console.log(`\n✅ [WhatsApp Service] Connected successfully as ${userJid} (${activeAuthStore.type} session persisted)`);
         }
@@ -183,10 +197,12 @@ async function startWhatsApp() {
         if (connection === 'close') {
           isConnected = false;
           const statusCode = lastDisconnect?.error?.output?.statusCode;
+          lastDisconnectCode = statusCode ?? null;
+          lastDisconnectError = lastDisconnect?.error?.message || null;
           const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
           console.log(
-            `⚠️ [WhatsApp Service] Connection closed. Reason code: ${statusCode}. Reconnecting: ${shouldReconnect}`
+            `⚠️ [WhatsApp Service] Connection closed. Reason code: ${statusCode} (${lastDisconnectError}). Reconnecting: ${shouldReconnect}`
           );
 
           if (shouldReconnect) {
@@ -324,6 +340,18 @@ async function sendWhatsAppOtp(phoneNumber, otpCode) {
       return await attemptSend(jid);
     } catch (error) {
       const errText = String(error?.message || '');
+      const isConnectionClosed = /connection closed|timed out|not authenticated/i.test(errText);
+      if (isConnectionClosed) {
+        console.warn(`[WhatsApp Service] Transient socket error sending to ${jid}: ${errText}. Waiting for reconnect...`);
+        const recovered = await waitForWhatsAppReady(12000);
+        if (recovered) {
+          try {
+            return await attemptSend(jid);
+          } catch (retryConnErr) {
+            console.error(`[WhatsApp Service] Retry after reconnect to ${jid} failed:`, retryConnErr);
+          }
+        }
+      }
       const isBadRequest = error?.output?.statusCode === 400 || /bad-request/i.test(errText);
       const fallbackJid = `${cleaned}@s.whatsapp.net`;
       if (isBadRequest) {
@@ -363,6 +391,9 @@ function getStatus() {
     hasQr: !!currentQr,
     currentQr,
     reconnectAttempts,
+    lastDisconnectCode,
+    lastDisconnectError,
+    waVersion: activeWaVersion || 'bundled',
     authStoreType: activeAuthStore?.type || 'unknown',
   };
 }

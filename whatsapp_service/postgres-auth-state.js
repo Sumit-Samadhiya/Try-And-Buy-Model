@@ -197,6 +197,22 @@ async function usePostgresAuthState(pool) {
             await pool.query("DELETE FROM whatsapp_sessions WHERE session_id <> 'creds'");
           });
         },
+        listIds: async function* (type) {
+          const prefix = `${type}-`;
+          try {
+            const res = await pool.query(
+              'SELECT session_id FROM whatsapp_sessions WHERE session_id LIKE $1',
+              [`${prefix}%`]
+            );
+            for (const row of res.rows) {
+              if (row.session_id && row.session_id.startsWith(prefix)) {
+                yield row.session_id.slice(prefix.length);
+              }
+            }
+          } catch (err) {
+            console.error(`[WhatsApp Service] listIds error for "${type}":`, err.message);
+          }
+        },
       },
     },
     saveCreds: async () => {
