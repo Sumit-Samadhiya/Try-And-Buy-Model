@@ -633,9 +633,81 @@ async function shutdownWhatsApp() {
   }
 }
 
+async function sendWhatsAppMedia({ phone, caption = '', mediaBase64, fileName = 'doordrape-reel.mp4', mimetype = 'video/mp4' }) {
+  const ready = await waitForWhatsAppReady(20000);
+  if (!ready || !isConnected || !sock) {
+    const err = new Error('WhatsApp socket is not connected. Scan QR or wait for reconnection.');
+    err.code = 'WHATSAPP_DISCONNECTED';
+    throw err;
+  }
+
+  const cleaned = normalizePhoneDigits(phone);
+  if (!cleaned || cleaned.length < 10) {
+    const err = new Error('Invalid recipient phone number.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!mediaBase64) {
+    const err = new Error('Media payload is required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const buffer = Buffer.from(mediaBase64, 'base64');
+  const runSend = async () => {
+    const jid = await resolveTargetJid(cleaned);
+    const attemptSend = async (targetJid) => {
+      const msgPayload = mimetype.startsWith('image/')
+        ? { image: buffer, caption }
+        : { video: buffer, caption, mimetype, fileName };
+      const sent = await sock.sendMessage(targetJid, msgPayload);
+      if (sent?.key?.id && sent?.message) {
+        rememberSentMessage(sent.key.id, sent.message);
+      }
+      return {
+        success: true,
+        messageId: sent?.key?.id,
+        jid: targetJid,
+        bytes: buffer.length,
+        timestamp: Date.now(),
+      };
+    };
+
+    try {
+      return await attemptSend(jid);
+    } catch (error) {
+      const errText = String(error?.message || '');
+      if (/connection closed|timed out|not authenticated/i.test(errText)) {
+        const recovered = await waitForWhatsAppReady(12000);
+        if (recovered) {
+          return await attemptSend(jid);
+        }
+      }
+      const isBadRequest = error?.output?.statusCode === 400 || /bad-request/i.test(errText);
+      const fallbackJid = `${cleaned}@s.whatsapp.net`;
+      if (isBadRequest && jid !== fallbackJid) {
+        jidCache.delete(cleaned);
+        return await attemptSend(fallbackJid);
+      }
+      throw error;
+    }
+  };
+
+  const prev = sendQueues.get(cleaned) || Promise.resolve();
+  const next = prev.then(runSend, runSend);
+  const cleanup = next.finally(() => {
+    if (sendQueues.get(cleaned) === cleanup) {
+      sendQueues.delete(cleaned);
+    }
+  });
+  sendQueues.set(cleaned, cleanup);
+  return next;
+}
+
 module.exports = {
   startWhatsApp,
   sendWhatsAppOtp,
+  sendWhatsAppMedia,
   reconnectWhatsApp,
   shutdownWhatsApp,
   getStatus,

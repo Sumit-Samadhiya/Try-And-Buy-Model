@@ -1,0 +1,12 @@
+{
+  "name": "doordrape-reel-studio",
+  "version": "1.0.0",
+  "description": "Standalone Reel scripting, character-locked Google Flow prompt builder, FFmpeg editor, and WhatsApp delivery pipeline for DoorDrape.",
+  "private": true,
+  "scripts": {
+    "test": "node test_reel_studio.js"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0"
+  }
+}

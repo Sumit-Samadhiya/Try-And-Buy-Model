@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const QRCode = require('qrcode');
-const { startWhatsApp, sendWhatsAppOtp, reconnectWhatsApp, shutdownWhatsApp, getStatus } = require('./whatsapp.service');
+const { startWhatsApp, sendWhatsAppOtp, sendWhatsAppMedia, reconnectWhatsApp, shutdownWhatsApp, getStatus } = require('./whatsapp.service');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -64,7 +64,7 @@ app.use(
     },
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '25mb' }));
 
 // Start WhatsApp Baileys engine
 startWhatsApp().catch((err) => {
@@ -260,6 +260,39 @@ app.post('/send-otp', requireApiKey, async (req, res) => {
       success: false,
       message: safeMessage,
       error: err.code || (isBadRequest ? 'WHATSAPP_BAD_REQUEST' : 'SEND_FAILED'),
+    });
+  }
+});
+
+// Send media (Reel MP4 + caption) endpoint for automation / reel_studio (API-key protected)
+app.post('/send-media', requireApiKey, async (req, res) => {
+  const { phone, caption, mediaBase64, fileName, mimetype } = req.body || {};
+  if (!phone || !mediaBase64) {
+    return res.status(400).json({
+      success: false,
+      message: 'Both "phone" and "mediaBase64" are required.',
+    });
+  }
+  try {
+    const result = await sendWhatsAppMedia({
+      phone,
+      caption: String(caption || ''),
+      mediaBase64,
+      fileName: fileName || 'doordrape-reel.mp4',
+      mimetype: mimetype || 'video/mp4',
+    });
+    return res.json({
+      success: true,
+      message: 'WhatsApp media dispatched successfully.',
+      data: result,
+    });
+  } catch (err) {
+    console.error('[WhatsApp Service] Error in /send-media:', err.message);
+    const isDisconnected = err.code === 'WHATSAPP_DISCONNECTED';
+    return res.status(err.statusCode || (isDisconnected ? 503 : 500)).json({
+      success: false,
+      message: err.message,
+      error: err.code || 'MEDIA_SEND_FAILED',
     });
   }
 });
