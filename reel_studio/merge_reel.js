@@ -170,6 +170,9 @@ function main() {
       if (!hasAudio) {
         ffArgs.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
       }
+      if (clip.duration_sec && Number(clip.duration_sec) > 0) {
+        ffArgs.push('-t', String(Number(clip.duration_sec)));
+      }
       ffArgs.push(
         '-vf',
         filters.join(','),
