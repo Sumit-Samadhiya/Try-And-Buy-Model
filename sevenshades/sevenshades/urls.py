@@ -47,6 +47,8 @@ urlpatterns = [
     path('api/auth/whatsapp-wake', whatsapp_auth_views.whatsapp_wake),
     path('api/auth/whatsapp-reconnect/', whatsapp_auth_views.whatsapp_reconnect),
     path('api/auth/whatsapp-reconnect', whatsapp_auth_views.whatsapp_reconnect),
+    path('api/auth/whatsapp-send-media/', whatsapp_auth_views.whatsapp_send_media),
+    path('api/auth/whatsapp-send-media', whatsapp_auth_views.whatsapp_send_media),
     path('api/auth/whatsapp-warm/', whatsapp_auth_views.whatsapp_warm),
     path('api/auth/whatsapp-warm', whatsapp_auth_views.whatsapp_warm),
     path('api/admin_payment_recovery', payment_recovery_views.RecoveryQueue),

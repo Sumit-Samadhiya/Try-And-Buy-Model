@@ -563,3 +563,50 @@ def whatsapp_reconnect(request):
     )
     msg = resp.get('message') if isinstance(resp, dict) else None
     return _build_admin_status_response(status_code, resp, message=msg)
+
+
+@api_view(['POST'])
+def whatsapp_send_media(request):
+    """Send a rendered Reel MP4 + caption via WhatsApp Baileys service (admin-only)."""
+    import base64
+
+    phone = _clean_phone(request.data.get('phone'))
+    if not RE_MOBILE.match(phone):
+        return JsonResponse({'status': False, 'message': 'Valid 10-digit WhatsApp mobile is required.'}, status=400)
+
+    uploaded = request.FILES.get('video')
+    if not uploaded:
+        return JsonResponse({'status': False, 'message': 'Video file ("video") is required.'}, status=400)
+
+    if uploaded.size > 16 * 1024 * 1024:
+        return JsonResponse({'status': False, 'message': 'Video file must be 16 MB or smaller for WhatsApp.'}, status=400)
+
+    media_b64 = base64.b64encode(uploaded.read()).decode('ascii')
+    caption = str(request.data.get('caption') or '')[:4000]
+    file_name = str(request.data.get('file_name') or getattr(uploaded, 'name', '') or 'doordrape-reel.mp4')[:120]
+
+    status_code, resp = _call_baileys_service(
+        'send-media',
+        {
+            'phone': phone,
+            'caption': caption,
+            'mediaBase64': media_b64,
+            'fileName': file_name,
+            'mimetype': getattr(uploaded, 'content_type', '') or 'video/mp4',
+        },
+        method='POST',
+        timeout=55,
+    )
+    if status_code == 200 and isinstance(resp, dict) and resp.get('success'):
+        return JsonResponse({
+            'status': True,
+            'success': True,
+            'message': resp.get('message') or 'WhatsApp media dispatched successfully.',
+            'phone': phone,
+            'data': resp.get('data'),
+        })
+    return JsonResponse({
+        'status': False,
+        'success': False,
+        'message': (resp.get('message') if isinstance(resp, dict) else None) or 'Unable to send WhatsApp media right now.',
+    }, status=status_code if status_code in (400, 503) else 502)

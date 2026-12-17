@@ -333,3 +333,35 @@ class WhatsAppAuthTests(TestCase):
         reconn_data = reconn_res.json()
         self.assertTrue(reconn_data.get('has_qr'))
         self.assertEqual(reconn_data.get('qr_data_url'), 'data:image/png;base64,iVBOR')
+
+    @patch('sevenshadesapp.whatsapp_auth_views._call_baileys_service')
+    def test_whatsapp_send_media_admin_only(self, mock_baileys):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import AdminLogin
+
+        mp4_bytes = b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 32
+        vid = SimpleUploadedFile('reel.mp4', mp4_bytes, content_type='video/mp4')
+        anon_res = self.client.post('/api/auth/whatsapp-send-media', {'phone': '8840476647', 'video': vid})
+        self.assertEqual(anon_res.status_code, 401)
+
+        AdminLogin.objects.create(
+            emailid='media-admin@example.test',
+            adminname='Media Admin',
+            password=make_password('AdminPass!999')
+        )
+        self.assertEqual(
+            self.client.post(
+                '/api/check_admin_login',
+                {'emailid': 'media-admin@example.test', 'password': 'AdminPass!999'},
+                content_type='application/json',
+            ).status_code,
+            200,
+        )
+        mock_baileys.return_value = (200, {'success': True, 'message': 'Dispatched', 'data': {'messageId': 'VID1'}})
+        vid2 = SimpleUploadedFile('reel.mp4', mp4_bytes, content_type='video/mp4')
+        ok_res = self.client.post(
+            '/api/auth/whatsapp-send-media',
+            {'phone': '8840476647', 'caption': 'DoorDrape Test Reel', 'video': vid2},
+        )
+        self.assertEqual(ok_res.status_code, 200)
+        self.assertTrue(ok_res.json().get('success'))

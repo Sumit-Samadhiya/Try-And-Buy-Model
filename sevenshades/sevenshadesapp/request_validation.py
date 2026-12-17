@@ -76,6 +76,10 @@ ENDPOINT_SCHEMAS = {
         'required': [],
         'allowed': {'reset_session'}
     },
+    'auth/whatsapp-send-media': {
+        'required': ['phone'],
+        'allowed': {'phone', 'caption', 'file_name'}
+    },
     'fetch_user_address': {
         'required': [],
         'allowed': {'mobile', 'mobileno'}
@@ -594,7 +598,7 @@ def validate_request(endpoint, data, files):
         if key in errors:
             continue
 
-        if endpoint in ('auth/send-otp', 'auth/verify-otp', 'auth/send-whatsapp-otp', 'auth/verify-whatsapp-otp') and key in ('phone', 'mobileno') and isinstance(value, str):
+        if endpoint in ('auth/send-otp', 'auth/verify-otp', 'auth/send-whatsapp-otp', 'auth/verify-whatsapp-otp', 'auth/whatsapp-send-media') and key in ('phone', 'mobileno') and isinstance(value, str):
             digits = re.sub(r'\D', '', value.strip())
             if len(digits) == 11 and digits.startswith('0'):
                 digits = digits[1:]
@@ -793,6 +797,16 @@ def validate_request(endpoint, data, files):
     from .upload_security import validate_uploaded_image
     for field in files:
         for upload in files.getlist(field):
+            if endpoint == 'auth/whatsapp-send-media' and field == 'video':
+                name_ok = str(getattr(upload, 'name', '')).lower().endswith('.mp4')
+                ctype_ok = str(getattr(upload, 'content_type', '')).lower() in ('video/mp4', 'application/octet-stream', '')
+                size_ok = 0 < int(getattr(upload, 'size', 0)) <= 16 * 1024 * 1024
+                head = upload.read(16)
+                upload.seek(0)
+                if not (name_ok and ctype_ok and size_ok and b'ftyp' in head):
+                    errors[field] = ['Upload a valid MP4 video up to 16 MB.']
+                    break
+                continue
             file_errors = validate_uploaded_image(upload)
             if file_errors:
                 errors[field] = file_errors
