@@ -1,6 +1,0 @@
-node_modules/
-.env
-jobs/*/clips/*.mp4
-jobs/*/clips/*.png
-jobs/*/.tmp_render/
-output/*.mp4
