@@ -144,24 +144,24 @@ function main() {
         'setsar=1',
       ];
 
-      // Subtle dark gradient-like caption band at bottom & DoorDrape CTA pill at top
+      // Keep CTA pill and Hinglish captions strictly inside Instagram Reels safe zone (y=230..1440, right 230px clear)
       const fontSpec = escapedFont ? `fontfile='${escapedFont}':` : '';
       filters.push(
-        `drawbox=x=80:y=110:w=920:h=68:color=0x064e3b@0.88:t=fill`
+        `drawbox=x=60:y=245:w=790:h=64:color=0x064e3b@0.90:t=fill`
       );
       filters.push(
-        `drawtext=${fontSpec}text='${escapeDrawtextText(ctaText)}':fontcolor=white:fontsize=30:x=(w-text_w)/2:y=129`
+        `drawtext=${fontSpec}text='${escapeDrawtextText(ctaText)}':fontcolor=white:fontsize=27:x=60+(790-text_w)/2:y=263`
       );
 
       if (captionLines.length > 0) {
-        const lineHeight = 56;
-        const boxHeight = captionLines.length * lineHeight + 44;
-        const boxY = 1520 - boxHeight / 2;
-        filters.push(`drawbox=x=60:y=${Math.round(boxY)}:w=960:h=${Math.round(boxHeight)}:color=black@0.65:t=fill`);
+        const lineHeight = 52;
+        const boxHeight = captionLines.length * lineHeight + 40;
+        const boxY = Math.min(1380 - boxHeight, 1260 - boxHeight / 2);
+        filters.push(`drawbox=x=60:y=${Math.round(boxY)}:w=790:h=${Math.round(boxHeight)}:color=black@0.68:t=fill`);
         captionLines.forEach((ln, idx) => {
-          const textY = Math.round(boxY + 24 + idx * lineHeight);
+          const textY = Math.round(boxY + 22 + idx * lineHeight);
           filters.push(
-            `drawtext=${fontSpec}text='${escapeDrawtextText(ln)}':fontcolor=white:fontsize=44:borderw=2:bordercolor=black:x=(w-text_w)/2:y=${textY}`
+            `drawtext=${fontSpec}text='${escapeDrawtextText(ln)}':fontcolor=white:fontsize=40:borderw=2:bordercolor=black:x=60+(790-text_w)/2:y=${textY}`
           );
         });
       }
