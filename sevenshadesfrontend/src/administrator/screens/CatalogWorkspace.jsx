@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { getData, postData, downloadAdminFile } from '../../services/FetchDjangoApiServices';
 import { validateFields } from '../../services/validation';
 import imageUrl from '../../services/imageUrl';
+import { formatShopTag } from '../../services/shopGrouping';
 import ShopkeeperIntakePanel from './ShopkeeperIntakePanel';
 import ShowcaseManager from './ShowcaseManager';
 import {
@@ -15,7 +16,7 @@ import {
 } from './flowImportHelper';
 
 const idOf = value => String(value?.id ?? value ?? '');
-const blank = { maincategoryid: '', subcategoryid: '', brandid: '', productid: '', productname: '', productsubname: '', description: '', keywords: '', qty: '0', price: '', offerprice: '0', color: '', size: '', offertype: 'None', sku: '' };
+const blank = { maincategoryid: '', subcategoryid: '', brandid: '', productid: '', productname: '', productsubname: '', description: '', keywords: '', shopkeeper: '', qty: '0', price: '', offerprice: '0', color: '', size: '', offertype: 'None', sku: '' };
 const endpoints = variant => variant ? { list: 'productdetails_list', create: 'productdetails_submit', batch: 'productdetails_batch_submit', edit: 'editproductdetails_data', image: 'editproductdetails_icon', remove: 'deleteproductdetails', route: 'productdetails', listRoute: 'displayproductdetails' } : { list: 'product_list', create: 'product_submit', edit: 'editproduct_data', image: 'editproduct_icon', remove: 'deleteproductdata', route: 'product', listRoute: 'displayallproduct' };
 
 // Quick-select sizes for the variant matrix; admins may also add a custom size.
@@ -190,7 +191,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
   const defaultBrandId = !variant && (catalog.brands || []).length === 1 ? String(catalog.brands[0].id) : '';
   const initial = () => {
     if (row) {
-      return { ...blank, ...row, ...Object.fromEntries(['maincategoryid', 'subcategoryid', 'brandid', 'productid'].map(key => [key, idOf(row[key])])) };
+      return { ...blank, ...row, ...Object.fromEntries(['maincategoryid', 'subcategoryid', 'brandid', 'productid', 'shopkeeper'].map(key => [key, idOf(row[key])])) };
     }
     if (parentProduct) {
       return {
@@ -365,6 +366,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
     const prodForm = new FormData();
     Object.entries(prodPayload).forEach(([k, v]) => prodForm.append(k, v));
     prodForm.append('keywords', String(values.keywords || '').trim());
+    if (values.shopkeeper) prodForm.append('shopkeeper', String(values.shopkeeper).trim());
     if (files.length) prodForm.append('icon', files[0]);
     const prodValidation = createdProductId ? {} : validateFields('product_submit', prodForm);
 
@@ -506,7 +508,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
     if (busy) return;
     if (!variant && !row && createWithVariants) return submitUnified();
     if (useMatrix) return submitMatrix();
-    const keys = ['maincategoryid', 'subcategoryid', 'brandid', 'description', ...(variant ? ['productid', 'productsubname', 'qty', 'price', 'offerprice', 'size', 'color', 'offertype', 'sku'] : ['productname', 'keywords'])];
+    const keys = ['maincategoryid', 'subcategoryid', 'brandid', 'description', ...(variant ? ['productid', 'productsubname', 'qty', 'price', 'offerprice', 'size', 'color', 'offertype', 'sku'] : ['productname', 'keywords', 'shopkeeper'])];
     const payload = Object.fromEntries(keys.map(key => [key, typeof values[key] === 'string' ? values[key].trim() : (values[key] ?? '')]));
     if (row) { payload.id = row.id; if (variant) payload.expected_qty = row.qty; }
     let body = payload;
@@ -744,6 +746,26 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
               {select('subcategoryid', 'Subcategory', subs, 'subcategoryname', !values.maincategoryid || !!createdProductId)}
               {variant && select('productid', 'Product', products, 'productname', !row && !values.subcategoryid)}
               {select('brandid', 'Brand', catalog.brands, 'brandname', (variant && !row) || !!createdProductId)}
+              {!variant && (
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    select
+                    fullWidth
+                    label="Partner Shopkeeper (Internal Pickup)"
+                    value={values.shopkeeper || ''}
+                    disabled={busy || !!createdProductId}
+                    helperText="Hidden from customers · helps Admin & Rider see pickup shop"
+                    onChange={event => update('shopkeeper', event.target.value)}
+                  >
+                    <MenuItem value="">Unassigned / Direct Warehouse</MenuItem>
+                    {(catalog.shopkeepers || []).map(shop => (
+                      <MenuItem key={shop.id} value={String(shop.id)}>
+                        {shop.shop_code} · {shop.shop_name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                </Grid>
+              )}
             </>
           )}
           {!(variant && !row && parentProduct) && field(variant ? 'productsubname' : 'productname', variant ? 'Variant name' : 'Product name')}
@@ -834,7 +856,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
   const [deleting, setDeleting] = useState(null);
   const [deletingIsVariant, setDeletingIsVariant] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [filters, setFilters] = useState({ q: '', category: '', brand: '', stock: '' });
+  const [filters, setFilters] = useState({ q: '', category: '', brand: '', stock: '', shopkeeper: '' });
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
   const [exportingFormat, setExportingFormat] = useState('');
@@ -862,11 +884,13 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
       getData('mysubcategory_list'),
       getData('brand_list'),
       getData('product_list'),
-      getData('productdetails_list')
+      getData('productdetails_list'),
+      getData('shopkeeper_list').catch(() => null),
     ]);
     setBusy(false);
 
-    const failed = results.find(result => !result || !result.status || !Array.isArray(result.data));
+    const coreResults = results.slice(0, 5);
+    const failed = coreResults.find(result => !result || !result.status || !Array.isArray(result.data));
     if (failed) {
       setError(failed?.message || 'Unable to load catalog. Please retry.');
       return;
@@ -878,6 +902,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
       brands: results[2].data,
       products: results[3].data,
       variants: results[4].data,
+      shopkeepers: results[5]?.status && Array.isArray(results[5].data) ? results[5].data : [],
     });
   };
 
@@ -902,6 +927,13 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
   const filtered = rawRows.filter(row => {
     if (filters.category && idOf(row.maincategoryid) !== filters.category) return false;
     if (filters.brand && idOf(row.brandid) !== filters.brand) return false;
+    if (!isVariantsTab && filters.shopkeeper) {
+      if (filters.shopkeeper === 'unassigned') {
+        if (idOf(row.shopkeeper)) return false;
+      } else if (idOf(row.shopkeeper) !== filters.shopkeeper) {
+        return false;
+      }
+    }
     if (isVariantsTab && filters.stock) {
       if (filters.stock === 'out' && row.qty !== 0) return false;
       if (filters.stock === 'low' && !(row.qty > 0 && row.qty <= 3)) return false;
@@ -914,6 +946,8 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
       row.maincategoryid?.maincategoryname,
       row.subcategoryid?.subcategoryname,
       row.brandid?.brandname,
+      row.shopkeeper_info?.shop_code,
+      row.shopkeeper_info?.shop_name,
       row.keywords,
       row.size,
       row.color
@@ -1071,6 +1105,13 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
                   <MenuItem value="">All</MenuItem>
                   {catalog.brands.map(item => <MenuItem key={item.id} value={String(item.id)}>{item.brandname}</MenuItem>)}
                 </TextField>
+                {!isVariantsTab && (catalog.shopkeepers || []).length > 0 && (
+                  <TextField select size="small" label="Shopkeeper" sx={{ minWidth: 170 }} value={filters.shopkeeper} onChange={e => change('shopkeeper', e.target.value)}>
+                    <MenuItem value="">All Shops</MenuItem>
+                    <MenuItem value="unassigned">Unassigned</MenuItem>
+                    {(catalog.shopkeepers || []).map(s => <MenuItem key={s.id} value={String(s.id)}>{s.shop_code} · {s.shop_name}</MenuItem>)}
+                  </TextField>
+                )}
                 {isVariantsTab && (
                   <TextField select size="small" label="Stock" sx={{ minWidth: 150 }} value={filters.stock} onChange={e => change('stock', e.target.value)}>
                     <MenuItem value="">All</MenuItem>
@@ -1078,7 +1119,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
                     <MenuItem value="out">Out of stock</MenuItem>
                   </TextField>
                 )}
-                <Button onClick={() => { setFilters({ q: '', category: '', brand: '', stock: '' }); setPage(0); }}>Reset filters</Button>
+                <Button onClick={() => { setFilters({ q: '', category: '', brand: '', stock: '', shopkeeper: '' }); setPage(0); }}>Reset filters</Button>
               </Stack>
             )}
           </Paper>
@@ -1136,6 +1177,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
 
                       // MASTER PRODUCTS TAB: Shows product + attached variants + +Add Variant button
                       const prodVariants = (catalog.variants || []).filter(v => idOf(v.productid?.id || v.productid) === idOf(row.id));
+                      const shopTag = formatShopTag(row.shopkeeper_info);
                       return (
                         <TableRow key={row.id}>
                           <TableCell>
@@ -1143,7 +1185,10 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
                               <Box component="img" src={imageUrl(row.icon)} alt="" sx={{ width: 48, height: 60, objectFit: 'cover', borderRadius: 1 }} />
                               <Box>
                                 <Typography fontWeight={700}>{row.productname}</Typography>
-                                <Typography variant="caption">#{row.id} {row.description}</Typography>
+                                <Typography variant="caption" display="block">#{row.id} {row.description}</Typography>
+                                {shopTag && (
+                                  <Chip size="small" label={`🏪 ${shopTag}`} sx={{ mt: 0.5, fontWeight: 700, fontSize: 11, bgcolor: '#ecfdf5', color: '#065f46' }} />
+                                )}
                               </Box>
                             </Stack>
                           </TableCell>

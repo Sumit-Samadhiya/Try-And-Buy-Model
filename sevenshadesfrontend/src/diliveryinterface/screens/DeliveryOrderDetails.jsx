@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Checkbox, FormControlLabel, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Paper, Stack, Typography } from '@mui/material';
 import { useNavigate, useParams } from 'react-router-dom';
 import DeliveryShell from '../components/DeliveryShell';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
@@ -7,6 +7,7 @@ import { postData, serverURL } from '../../services/FetchDjangoApiServices';
 import useOrderEvents from '../../services/useOrderEvents';
 import { remainingTrialSeconds } from '../../services/trialTimer';
 import { startRiderLocationTracking } from '../../services/riderLocationTracker';
+import { buildMapsSearchHref, formatShopTag, groupOrderItemsByShop, sanitizePhoneHref } from '../../services/shopGrouping';
 
 const disabledDarkContainedSx = {
   color: '#ffffff',
@@ -133,6 +134,10 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
   const pendingReturns = final ? (data?.try_order?.tryorderitem_set || []).filter(
     item => !purchasedIds.has(item.id) && item.status !== 'RETURNED' && item.stock_reserved
   ) : [];
+  const returnedItems = (data?.try_order?.tryorderitem_set || []).filter(
+    item => item.status === 'RETURNED'
+  );
+  const pickupShops = groupOrderItemsByShop(data?.try_order);
   const remaining = remainingTrialSeconds(data?.trial_ends_at, now + offset.current);
 
   const advance = status => action('delivery_assignment_update_status', { assignment_id: data.assignment_id, status });
@@ -175,6 +180,93 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                   Customer: {data.try_order.mobileno}{data.try_order.scheduled_date ? ` · Scheduled: ${data.try_order.scheduled_date}` : ''}
                 </Typography>
               </Paper>
+
+              {/* Pickup Checklist Grouped by Partner Shop */}
+              {pickupShops.length > 0 && (
+                <Paper sx={{ p: 2.5, borderRadius: 3, bgcolor: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(52, 211, 153, 0.28)', color: '#f8fafc', backdropFilter: 'blur(12px)' }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: '#6ee7b7' }}>
+                      🏪 Pickup Checklist by Shop ({pickupShops.length} {pickupShops.length === 1 ? 'Shop' : 'Shops'})
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: '#94a3b8' }}>
+                      Collect garments shop-wise before customer doorstep delivery
+                    </Typography>
+                  </Stack>
+                  <Stack spacing={1.5}>
+                    {pickupShops.map((shop) => {
+                      const shopTel = sanitizePhoneHref(shop.shop_phone);
+                      const shopMap = buildMapsSearchHref(shop.shop_address);
+                      const shopLabel = formatShopTag(shop) || shop.shop_name;
+                      return (
+                        <Box
+                          key={shop.shop_key}
+                          sx={{
+                            p: 1.75,
+                            borderRadius: 2,
+                            bgcolor: 'rgba(30, 41, 59, 0.82)',
+                            border: '1px solid rgba(148, 163, 184, 0.2)',
+                          }}
+                        >
+                          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1} sx={{ mb: 0.75 }}>
+                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                              {shop.shop_code && (
+                                <Chip
+                                  size="small"
+                                  label={shop.shop_code}
+                                  sx={{ bgcolor: 'rgba(16, 185, 129, 0.22)', color: '#6ee7b7', fontWeight: 800 }}
+                                />
+                              )}
+                              <Typography sx={{ fontWeight: 800, color: '#f8fafc' }}>
+                                {shop.shop_name}
+                              </Typography>
+                            </Stack>
+                            <Stack direction="row" spacing={1} flexWrap="wrap">
+                              {shopTel && (
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  component="a"
+                                  href={shopTel}
+                                  sx={{ color: '#7dd3fc', borderColor: 'rgba(56, 189, 248, 0.4)', textTransform: 'none', fontWeight: 700 }}
+                                >
+                                  📞 {shop.shop_phone}
+                                </Button>
+                              )}
+                              {shopMap && (
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  component="a"
+                                  href={shopMap}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  sx={{ color: '#cbd5e1', borderColor: 'rgba(148, 163, 184, 0.35)', textTransform: 'none', fontWeight: 700 }}
+                                >
+                                  📍 Shop Map
+                                </Button>
+                              )}
+                            </Stack>
+                          </Stack>
+                          {shop.shop_address && (
+                            <Typography variant="caption" sx={{ color: '#cbd5e1', display: 'block', mb: 1 }}>
+                              Address: {shop.shop_address}
+                            </Typography>
+                          )}
+                          <Stack spacing={0.5}>
+                            {(shop.items || []).map((item, idx) => (
+                              <Typography key={item.id || idx} variant="body2" sx={{ color: '#e2e8f0', fontSize: '0.9rem' }}>
+                                • <strong>{item.product_name}</strong> ({item.size || '-'}, {item.color || '-'}) × {item.qty}
+                                {item.sku ? ` · SKU: ${item.sku}` : ''}
+                                {item.status === 'RETURNED' ? ' · Returned' : item.status === 'PURCHASED' ? ' · Kept' : ''}
+                              </Typography>
+                            ))}
+                          </Stack>
+                        </Box>
+                      );
+                    })}
+                  </Stack>
+                </Paper>
+              )}
 
               {stage === 'Assigned' && (
                 <Button
@@ -311,9 +403,16 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                               />
                             }
                             label={
-                              <Typography fontWeight={700} sx={{ color: '#f8fafc' }}>
-                                {item.product_name} · {item.size} · {item.color} · ₹{item.line_total}
-                              </Typography>
+                              <Box>
+                                <Typography fontWeight={700} sx={{ color: '#f8fafc' }}>
+                                  {item.product_name} · {item.size} · {item.color} · ₹{item.line_total}
+                                </Typography>
+                                {formatShopTag(item) && (
+                                  <Typography variant="caption" sx={{ color: '#6ee7b7', display: 'block', fontWeight: 700 }}>
+                                    🏪 {formatShopTag(item)}{item.sku ? ` · SKU: ${item.sku}` : ''}
+                                  </Typography>
+                                )}
+                              </Box>
                             }
                           />
                         </Box>
@@ -439,7 +538,10 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                   <Typography sx={{ color: '#cbd5e1', mt: 0.5 }}>After customer approval, confirm each item physically received from the customer.</Typography>
                   {pendingReturns.map(item => (
                     <Stack key={item.id} spacing={1} sx={{ mt: 2 }}>
-                      <Typography sx={{ fontWeight: 700, color: '#e2e8f0' }}>{item.product_name} · {item.size} · {item.color}</Typography>
+                      <Typography sx={{ fontWeight: 700, color: '#e2e8f0' }}>
+                        {item.product_name} · {item.size} · {item.color}
+                        {formatShopTag(item) ? ` · 🏪 Return to ${formatShopTag(item)}` : ''}
+                      </Typography>
                       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                         {['Good', 'Damaged'].map(condition => (
                           <Button
@@ -460,6 +562,25 @@ export default function DeliveryOrderDetails({ orderId, embedded = false }) {
                       </Stack>
                     </Stack>
                   ))}
+                </Paper>
+              )}
+
+              {returnedItems.length > 0 && (
+                <Paper sx={{ p: 2.5, borderRadius: 3, bgcolor: 'rgba(30, 41, 59, 0.85)', border: '1px solid rgba(251, 191, 36, 0.3)', color: '#f8fafc' }}>
+                  <Typography variant="h6" sx={{ fontWeight: 800, color: '#fcd34d', mb: 1 }}>
+                    ↩️ Return-to-Shop Handback ({returnedItems.length})
+                  </Typography>
+                  <Stack spacing={0.75}>
+                    {returnedItems.map((item) => (
+                      <Typography key={item.id} variant="body2" sx={{ color: '#e2e8f0' }}>
+                        • <strong>{item.product_name}</strong> ({item.size}, {item.color}) →{' '}
+                        <span style={{ color: '#6ee7b7', fontWeight: 700 }}>
+                          {formatShopTag(item) || 'Direct Store'}
+                        </span>
+                        {item.shop_phone ? ` (${item.shop_phone})` : ''}
+                      </Typography>
+                    ))}
+                  </Stack>
                 </Paper>
               )}
 

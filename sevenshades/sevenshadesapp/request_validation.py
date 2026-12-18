@@ -317,11 +317,11 @@ ENDPOINT_SCHEMAS = {
     },
     'product_submit': {
         'required': ['maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description'],
-        'allowed': {'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description', 'keywords'}
+        'allowed': {'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description', 'keywords', 'shopkeeper'}
     },
     'editproduct_data': {
         'required': ['id', 'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description'],
-        'allowed': {'id', 'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description', 'keywords'}
+        'allowed': {'id', 'maincategoryid', 'subcategoryid', 'brandid', 'productname', 'description', 'keywords', 'shopkeeper'}
     },
     'editproduct_icon': {
         'required': ['id'],

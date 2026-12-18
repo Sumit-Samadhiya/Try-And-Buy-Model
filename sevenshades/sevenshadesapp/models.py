@@ -45,6 +45,7 @@ class Product(models.Model):
     productname=models.CharField(max_length=70,blank=False,default='')
     description=models.CharField(max_length=150,blank=False,default='')
     keywords=models.TextField(blank=True,default='')
+    shopkeeper=models.ForeignKey('Shopkeeper',on_delete=models.SET_NULL,null=True,blank=True,related_name='products')
     icon=models.ImageField(upload_to='static/')
 
 
@@ -189,6 +190,12 @@ class TryOrderItem(models.Model):
     line_total = models.IntegerField(blank=False, default=0)
     status = models.CharField(max_length=20, choices=[('TRY_REQUESTED', 'Try Requested'), ('PURCHASED', 'Purchased'), ('RETURNED', 'Returned')], default='TRY_REQUESTED')
     security_tag = models.CharField(max_length=40, blank=True, default='')
+    shopkeeper = models.ForeignKey('Shopkeeper', on_delete=models.SET_NULL, null=True, blank=True, related_name='order_items')
+    shop_code = models.CharField(max_length=20, blank=True, default='')
+    shop_name = models.CharField(max_length=100, blank=True, default='')
+    shop_phone = models.CharField(max_length=15, blank=True, default='')
+    shop_address = models.CharField(max_length=250, blank=True, default='')
+    sku = models.CharField(max_length=60, blank=True, default='')
 
 
 

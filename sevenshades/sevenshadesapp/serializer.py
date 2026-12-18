@@ -56,6 +56,7 @@ class  ProductGetSerializer(serializers.ModelSerializer):
     maincategoryid= MainCategorySerializer(many=False)
     subcategoryid=MySubCategorySerializer(many=False)
     brandid= BrandsSerializer(many=False)
+    shopkeeper_info = serializers.SerializerMethodField()
     is_available = serializers.SerializerMethodField()
     variants_count = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
@@ -66,6 +67,28 @@ class  ProductGetSerializer(serializers.ModelSerializer):
     class Meta:
         model=Product
         fields = '__all__'
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self.context.get('include_shop'):
+            data.pop('shopkeeper', None)
+            data.pop('shopkeeper_info', None)
+        return data
+
+    def get_shopkeeper_info(self, obj):
+        if not self.context.get('include_shop'):
+            return None
+        shop = getattr(obj, 'shopkeeper', None)
+        if not shop:
+            return None
+        return {
+            'id': shop.id,
+            'shop_code': shop.shop_code,
+            'shop_name': shop.shop_name,
+            'owner_name': shop.owner_name,
+            'phone': shop.phone,
+            'address': shop.address,
+        }
 
     def get_is_available(self, obj):
         if hasattr(obj, 'catalog_available_variants'):
@@ -114,7 +137,7 @@ class  ProductSerializer(serializers.ModelSerializer):
 class  PublicProductSerializer(serializers.ModelSerializer):
     class Meta:
         model=Product
-        exclude = ('keywords',)
+        exclude = ('keywords', 'shopkeeper')
 
 
 class  ProductDetailsGetSerializer(serializers.ModelSerializer):
@@ -191,6 +214,39 @@ class TryOrderItemSerializer(serializers.ModelSerializer):
         model = TryOrderItem
         fields = '__all__'
 
+    def _resolved_shop(self, obj):
+        shop = getattr(obj, 'shopkeeper', None)
+        if not shop:
+            pd = getattr(obj, 'product_details', None)
+            prod = getattr(pd, 'productid', None) if pd else None
+            shop = getattr(prod, 'shopkeeper', None) if prod else None
+        return shop
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self.context.get('include_shop'):
+            for key in ('shopkeeper', 'shop_code', 'shop_name', 'shop_phone', 'shop_address', 'sku'):
+                data.pop(key, None)
+            return data
+
+        shop = self._resolved_shop(instance)
+        if shop:
+            if not data.get('shopkeeper'):
+                data['shopkeeper'] = shop.id
+            if not data.get('shop_code'):
+                data['shop_code'] = shop.shop_code
+            if not data.get('shop_name'):
+                data['shop_name'] = shop.shop_name
+            if not data.get('shop_phone'):
+                data['shop_phone'] = shop.phone
+            if not data.get('shop_address'):
+                data['shop_address'] = shop.address
+        if not data.get('sku'):
+            pd = getattr(instance, 'product_details', None)
+            if pd and getattr(pd, 'sku', ''):
+                data['sku'] = pd.sku
+        return data
+
 
 class TryOrderSerializer(serializers.ModelSerializer):
     class Meta:
@@ -212,10 +268,50 @@ class FinalOrderSerializer(serializers.ModelSerializer):
 
 class TryOrderWithItemsSerializer(serializers.ModelSerializer):
     tryorderitem_set = TryOrderItemSerializer(many=True)
+    pickup_shops = serializers.SerializerMethodField()
 
     class Meta:
         model = TryOrder
         fields = '__all__'
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self.context.get('include_shop'):
+            data.pop('pickup_shops', None)
+        return data
+
+    def get_pickup_shops(self, obj):
+        if not self.context.get('include_shop'):
+            return []
+        item_serializer = TryOrderItemSerializer(context=self.context)
+        groups = {}
+        order_keys = []
+        for item_obj in obj.tryorderitem_set.all():
+            item = item_serializer.to_representation(item_obj)
+            code = (item.get('shop_code') or '').strip()
+            name = (item.get('shop_name') or '').strip()
+            key = code or name or 'UNASSIGNED'
+            if key not in groups:
+                order_keys.append(key)
+                groups[key] = {
+                    'shop_key': key,
+                    'shop_code': code,
+                    'shop_name': name or 'Unassigned / Direct Store',
+                    'shop_phone': (item.get('shop_phone') or '').strip(),
+                    'shop_address': (item.get('shop_address') or '').strip(),
+                    'items': [],
+                }
+            groups[key]['items'].append({
+                'id': item.get('id'),
+                'product_name': item.get('product_name'),
+                'brand_name': item.get('brand_name'),
+                'size': item.get('size'),
+                'color': item.get('color'),
+                'qty': item.get('qty'),
+                'sku': item.get('sku') or '',
+                'status': item.get('status'),
+            })
+        return [groups[k] for k in order_keys]
 
 
 class FinalOrderWithItemsSerializer(serializers.ModelSerializer):

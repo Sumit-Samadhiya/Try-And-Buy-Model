@@ -4,6 +4,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import StatusPill from './StatusPill';
+import { formatShopTag } from '../../services/shopGrouping';
 
 export default function DeliveryTaskCard({ task, onStatusChange, onOpenDetails }) {
   const phone = String(task.customerPhone || '').replace(/[^\d+]/g, '');
@@ -48,6 +49,18 @@ export default function DeliveryTaskCard({ task, onStatusChange, onOpenDetails }
       <Typography variant="body2" sx={{ color: '#34d399', fontWeight: 600 }}>{task.trialType} • Fee: ₹{task.feeAmount}</Typography>
       <Typography variant="body2" sx={{ mt: 0.8, fontWeight: 700, color: '#94a3b8' }}>Garments</Typography>
       <Typography variant="body2" sx={{ color: '#cbd5e1' }}>{task.items.map((item) => item.name).join(', ')}</Typography>
+      {Array.isArray(task.pickupShops) && task.pickupShops.length > 0 && (
+        <Stack direction="row" spacing={0.6} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+          {task.pickupShops.map((shop) => (
+            <Chip
+              key={shop.shop_key}
+              size="small"
+              label={`🏪 ${formatShopTag(shop) || shop.shop_name} (${shop.items?.length || 0})`}
+              sx={{ bgcolor: 'rgba(16, 185, 129, 0.16)', color: '#6ee7b7', fontWeight: 700, fontSize: 11 }}
+            />
+          ))}
+        </Stack>
+      )}
 
       <Stack direction="row" spacing={1} sx={{ mt: 2.2, flexWrap: 'wrap', rowGap: 1 }}>
         <Button

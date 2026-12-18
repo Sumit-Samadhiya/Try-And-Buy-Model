@@ -101,7 +101,7 @@ def create_trial(account, data):
         if variant_id in seen:
             raise CheckoutError('The same variant cannot appear twice in a trial.')
         seen.add(variant_id)
-        variant = ProductDetails.objects.select_related('productid', 'brandid').filter(pk=variant_id).first()
+        variant = ProductDetails.objects.select_related('productid', 'productid__shopkeeper', 'brandid').filter(pk=variant_id).first()
         if not variant:
             raise CheckoutError('A selected product is no longer available. Please update your bag.')
         if not normalized_size(variant.size) or normalized_size(item.get('size')) != normalized_size(variant.size):
@@ -124,10 +124,19 @@ def create_trial(account, data):
     order.save(update_fields=['reservation_expires_at'])
     for variant, price in variants:
         tag_code = f"TAG-TRY-{uuid.uuid4().hex[:10].upper()}"
-        TryOrderItem.objects.create(try_order=order, product_details=variant,
+        shop = getattr(variant.productid, 'shopkeeper', None)
+        TryOrderItem.objects.create(
+            try_order=order, product_details=variant,
             product_name=variant.productid.productname, brand_name=variant.brandid.brandname,
             size=variant.size, color=variant.color, stock_reserved=True,
-            qty=1, unit_price=price, line_total=price, security_tag=tag_code)
+            qty=1, unit_price=price, line_total=price, security_tag=tag_code,
+            shopkeeper=shop,
+            shop_code=(shop.shop_code if shop else '')[:20],
+            shop_name=(shop.shop_name if shop else '')[:100],
+            shop_phone=(shop.phone if shop else '')[:15],
+            shop_address=(shop.address if shop else '')[:250],
+            sku=(variant.sku or '')[:60],
+        )
     from sevenshadesapp.order_events import order_changed
     order_changed(order, 'order_created')
     return order

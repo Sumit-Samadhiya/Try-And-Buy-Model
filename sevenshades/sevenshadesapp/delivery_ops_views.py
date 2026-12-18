@@ -167,7 +167,7 @@ def DeliveryOrderReassign(request):
         if not order_id or not new_rider_id:
             return failure('Order ID and new Rider ID are required.', 400)
         assignment = reassign_order(order_id, new_rider_id)
-        return JsonResponse({'status': True, 'message': 'Order reassigned successfully', 'data': DeliveryAssignmentWithRefSerializer(assignment).data})
+        return JsonResponse({'status': True, 'message': 'Order reassigned successfully', 'data': DeliveryAssignmentWithRefSerializer(assignment, context={'include_shop': True}).data})
     except InventoryError as exc:
         return failure(str(exc), 400)
     except Exception:
@@ -215,14 +215,21 @@ def delivery_mutation(callback):
 @api_view(['POST'])
 def DeliveryAssignOrder(request):
     return delivery_mutation(lambda: DeliveryAssignmentWithRefSerializer(assign_order(
-        request.data.get('order_id'), request.data.get('rider_id'), request.data.get('status', 'Assigned'))).data)
-
+        request.data.get('order_id'), request.data.get('rider_id'), request.data.get('status', 'Assigned')), context={'include_shop': True}).data)
 
 @api_view(['GET'])
 def DeliveryAssignmentsList(request):
     try:
-        assignments = DeliveryAssignment.objects.select_related('rider', 'try_order').all().order_by('-id')
-        return JsonResponse({'status': True, 'data': DeliveryAssignmentWithRefSerializer(assignments, many=True).data}, safe=False)
+        assignments = (
+            DeliveryAssignment.objects.select_related('rider', 'try_order')
+            .prefetch_related(
+                'try_order__tryorderitem_set__shopkeeper',
+                'try_order__tryorderitem_set__product_details__productid__shopkeeper',
+            )
+            .all()
+            .order_by('-id')
+        )
+        return JsonResponse({'status': True, 'data': DeliveryAssignmentWithRefSerializer(assignments, many=True, context={'include_shop': True}).data}, safe=False)
     except Exception:
         logger.exception('DeliveryAssignmentsList failed')
         return JsonResponse({'status': False, 'data': [], 'message': 'Failed to fetch assignments'}, status=500, safe=False)
@@ -231,7 +238,7 @@ def DeliveryAssignmentsList(request):
 @api_view(['POST'])
 def DeliveryAssignmentUpdateStatus(request):
     return delivery_mutation(lambda: DeliveryAssignmentWithRefSerializer(advance_assignment(
-        request.account_role, request.account, request.data.get('assignment_id'), request.data.get('status'))).data)
+        request.account_role, request.account, request.data.get('assignment_id'), request.data.get('status')), context={'include_shop': True}).data)
 
 
 @api_view(['POST'])
@@ -242,8 +249,16 @@ def DeliveryRiderTasks(request):
         if not rider:
             return JsonResponse({'status': False, 'message': 'Rider not found', 'data': []}, status=404, safe=False)
 
-        assignments = DeliveryAssignment.objects.select_related('rider', 'try_order').filter(rider=rider).order_by('-id')
-        return JsonResponse({'status': True, 'data': DeliveryAssignmentWithRefSerializer(assignments, many=True).data}, safe=False)
+        assignments = (
+            DeliveryAssignment.objects.select_related('rider', 'try_order')
+            .prefetch_related(
+                'try_order__tryorderitem_set__shopkeeper',
+                'try_order__tryorderitem_set__product_details__productid__shopkeeper',
+            )
+            .filter(rider=rider)
+            .order_by('-id')
+        )
+        return JsonResponse({'status': True, 'data': DeliveryAssignmentWithRefSerializer(assignments, many=True, context={'include_shop': True}).data}, safe=False)
     except Exception:
         logger.exception('DeliveryRiderTasks failed')
         return JsonResponse({'status': False, 'data': [], 'message': 'Failed to fetch rider tasks'}, status=500, safe=False)

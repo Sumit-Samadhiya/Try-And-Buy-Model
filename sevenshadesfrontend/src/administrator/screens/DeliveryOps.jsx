@@ -29,6 +29,7 @@ import {
   IconButton,
 } from '@mui/material';
 import { getData, postData } from '../../services/FetchDjangoApiServices';
+import { formatShopTag, groupOrderItemsByShop } from '../../services/shopGrouping';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
@@ -595,6 +596,28 @@ export default function DeliveryOps() {
             <Button sx={{ mt: 2 }} variant="contained" onClick={handleAssignOrder}>
               Assign Order
             </Button>
+            {(() => {
+              const selectedOrder = unassignedOrders.find((o) => o.order_id === assignOrderId);
+              const shops = groupOrderItemsByShop(selectedOrder);
+              if (!shops.length) return null;
+              return (
+                <Box sx={{ mt: 1.5, p: 1.5, bgcolor: '#f8fafc', borderRadius: 1.5, border: '1px solid #e2e8f0' }}>
+                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#065f46', display: 'block', mb: 0.5 }}>
+                    Pickup Shops for {selectedOrder.order_id}:
+                  </Typography>
+                  <Stack direction="row" spacing={0.8} flexWrap="wrap" useFlexGap>
+                    {shops.map((s) => (
+                      <Chip
+                        key={s.shop_key}
+                        size="small"
+                        label={`🏪 ${formatShopTag(s) || s.shop_name} (${s.items?.length || 0})`}
+                        sx={{ bgcolor: '#ecfdf5', color: '#065f46', fontWeight: 700 }}
+                      />
+                    ))}
+                  </Stack>
+                </Box>
+              );
+            })()}
           </Paper>
 
           <Paper elevation={0} sx={{ p: 2, mt: 2, borderRadius: 2, border: '1px solid #e5e7eb' }}>
@@ -629,6 +652,18 @@ export default function DeliveryOps() {
                           Assigned: {new Date(row.assigned_at).toLocaleString()}
                           {row?.try_order?.scheduled_date ? ` • Scheduled: ${row.try_order.scheduled_date}` : ''}
                         </Typography>
+                        {groupOrderItemsByShop(row?.try_order).length > 0 && (
+                          <Stack direction="row" spacing={0.6} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
+                            {groupOrderItemsByShop(row?.try_order).map((s) => (
+                              <Chip
+                                key={s.shop_key}
+                                size="small"
+                                label={`🏪 ${formatShopTag(s) || s.shop_name} (${s.items?.length || 0})`}
+                                sx={{ bgcolor: '#ecfdf5', color: '#065f46', fontWeight: 700, fontSize: 11 }}
+                              />
+                            ))}
+                          </Stack>
+                        )}
                       </Box>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                         <Button size="small" variant="outlined" disabled={row.status !== 'Assigned'} onClick={() => updateAssignmentStatus(row.assignment_id, 'On Route')}>On Route</Button>
@@ -707,6 +742,18 @@ export default function DeliveryOps() {
                           {row.updated_at ? ` • Updated: ${new Date(row.updated_at).toLocaleString()}` : ''}
                           {row?.try_order?.scheduled_date ? ` • Scheduled: ${row.try_order.scheduled_date}` : ''}
                         </Typography>
+                        {groupOrderItemsByShop(row?.try_order).length > 0 && (
+                          <Stack direction="row" spacing={0.6} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
+                            {groupOrderItemsByShop(row?.try_order).map((s) => (
+                              <Chip
+                                key={s.shop_key}
+                                size="small"
+                                label={`🏪 ${formatShopTag(s) || s.shop_name} (${s.items?.length || 0})`}
+                                sx={{ bgcolor: '#ecfdf5', color: '#065f46', fontWeight: 700, fontSize: 11 }}
+                              />
+                            ))}
+                          </Stack>
+                        )}
                       </Box>
                       <Chip size="small" label={row.status} color={row.status === 'Delivered' ? 'success' : row.status === 'On Route' ? 'warning' : 'info'} />
                     </Stack>

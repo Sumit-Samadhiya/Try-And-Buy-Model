@@ -77,7 +77,7 @@ def SettlementDetail(request):
         'postcode': order.postcode,
     }
     return JsonResponse({'status': True, 'data': {
-        'try_order': TryOrderWithItemsSerializer(order).data,
+        'try_order': TryOrderWithItemsSerializer(order, context={'include_shop': request.account_role in ('admin', 'rider')}).data,
         'final_order': FinalOrderWithItemsSerializer(final).data if final else None,
         'customer_approved': approved(final) if final else False,
         'can_cancel': not cancellation_blocker(order),

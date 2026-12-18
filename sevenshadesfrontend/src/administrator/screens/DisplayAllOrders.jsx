@@ -31,6 +31,7 @@ import LocationOnRoundedIcon from '@mui/icons-material/LocationOnRounded';
 import ShoppingBagRoundedIcon from '@mui/icons-material/ShoppingBagRounded';
 import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import { getData } from '../../services/FetchDjangoApiServices';
+import { formatShopTag, groupOrderItemsByShop, sanitizePhoneHref } from '../../services/shopGrouping';
 import TitleComponent from '../components/admin/TitleComponent';
 import { useStyles } from './CategoryCss';
 import DoordrapeLoader from '../../userinterface/components/DoordrapeLoader';
@@ -113,6 +114,10 @@ export default function DisplayAllOrders() {
       const finalOrder = row?.final_order || null;
       const tryItems = tryOrder?.tryorderitem_set || [];
       const finalItems = finalOrder?.finalorderitem_set || [];
+      const pickupShops = groupOrderItemsByShop(tryOrder);
+      const shopsSummary = pickupShops
+        .map((s) => `${formatShopTag(s) || 'Unassigned Store'} (${s.items?.length || 0})`)
+        .join(', ');
 
       return {
         srno: index + 1,
@@ -125,7 +130,12 @@ export default function DisplayAllOrders() {
         scheduledDate: tryOrder.scheduled_date || '-',
         selectedItemsCount: finalOrder?.selected_items_count || 0,
         address: `${tryOrder.address_text || ''}, ${tryOrder.city || ''}, ${tryOrder.country || ''} ${tryOrder.postcode || ''}`.trim().replace(/^,\s*|,\s*$/g, ''),
-        tryItemsSummary: tryItems.map((item) => `${item.product_name} x${item.qty}`).join(', '),
+        pickupShops,
+        shopsSummary,
+        tryItemsSummary: tryItems.map((item) => {
+          const shopLabel = formatShopTag(item);
+          return `${item.product_name} x${item.qty}${shopLabel ? ` [${shopLabel}]` : ''}`;
+        }).join(', '),
         finalStatus: finalOrder?.status || 'pending_selection',
         finalPayable: finalOrder?.final_payable || 0,
         walletCredit: finalOrder?.wallet_credit || 0,
@@ -143,7 +153,8 @@ export default function DisplayAllOrders() {
         item.tryOrderId.toLowerCase().includes(searchTerm.toLowerCase()) ||
         item.mobile.includes(searchTerm) ||
         item.address.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.tryItemsSummary.toLowerCase().includes(searchTerm.toLowerCase());
+        item.tryItemsSummary.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        item.shopsSummary.toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchesStatus =
         statusFilter === 'ALL' ||
@@ -403,15 +414,69 @@ export default function DisplayAllOrders() {
 
                           {/* Try Bag Items */}
                           <Box sx={{ bgcolor: '#f8fafc', p: 1.5, borderRadius: 2, mb: 1.5 }}>
-                            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
-                              <ShoppingBagRoundedIcon sx={{ fontSize: 15, color: '#064e3b' }} />
-                              <Typography variant="caption" sx={{ fontWeight: 800, color: '#1e293b' }}>
-                                Try Bag ({order.tryItemsCount} items):
-                              </Typography>
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} flexWrap="wrap" sx={{ mb: 0.75 }}>
+                              <Stack direction="row" alignItems="center" spacing={1}>
+                                <ShoppingBagRoundedIcon sx={{ fontSize: 15, color: '#064e3b' }} />
+                                <Typography variant="caption" sx={{ fontWeight: 800, color: '#1e293b' }}>
+                                  Try Bag ({order.tryItemsCount} items):
+                                </Typography>
+                              </Stack>
+                              {order.pickupShops.length > 0 && (
+                                <Typography variant="caption" sx={{ fontWeight: 700, color: '#065f46' }}>
+                                  {order.pickupShops.length} {order.pickupShops.length === 1 ? 'Shop' : 'Shops'} Pickup
+                                </Typography>
+                              )}
                             </Stack>
-                            <Typography variant="body2" sx={{ fontSize: 12.5, color: '#334155' }}>
-                              {order.tryItemsSummary || 'No item details'}
-                            </Typography>
+                            {order.pickupShops.length > 0 ? (
+                              <Stack spacing={0.8}>
+                                {order.pickupShops.map((shop) => {
+                                  const tel = sanitizePhoneHref(shop.shop_phone);
+                                  return (
+                                    <Box
+                                      key={shop.shop_key}
+                                      sx={{
+                                        bgcolor: '#ffffff',
+                                        border: '1px solid #e2e8f0',
+                                        borderRadius: 1.5,
+                                        p: 1,
+                                      }}
+                                    >
+                                      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={0.5} sx={{ mb: 0.4 }}>
+                                        <Chip
+                                          size="small"
+                                          label={`🏪 ${formatShopTag(shop) || shop.shop_name}`}
+                                          sx={{ fontWeight: 800, fontSize: 11, bgcolor: '#ecfdf5', color: '#065f46' }}
+                                        />
+                                        {tel && (
+                                          <Typography
+                                            component="a"
+                                            href={tel}
+                                            variant="caption"
+                                            sx={{ fontWeight: 700, color: '#0369a1', textDecoration: 'none' }}
+                                          >
+                                            📞 {shop.shop_phone}
+                                          </Typography>
+                                        )}
+                                      </Stack>
+                                      {shop.shop_address && (
+                                        <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 0.4 }}>
+                                          📍 {shop.shop_address}
+                                        </Typography>
+                                      )}
+                                      <Typography variant="body2" sx={{ fontSize: 12.2, color: '#334155' }}>
+                                        {(shop.items || [])
+                                          .map((it) => `${it.product_name} (${it.size || '-'}, ${it.color || '-'})${it.sku ? ` · ${it.sku}` : ''}${it.status === 'RETURNED' ? ' [Returned]' : it.status === 'PURCHASED' ? ' [Kept]' : ''}`)
+                                          .join(', ')}
+                                      </Typography>
+                                    </Box>
+                                  );
+                                })}
+                              </Stack>
+                            ) : (
+                              <Typography variant="body2" sx={{ fontSize: 12.5, color: '#334155' }}>
+                                {order.tryItemsSummary || 'No item details'}
+                              </Typography>
+                            )}
                           </Box>
 
                           {/* Financials Summary */}
@@ -550,12 +615,19 @@ export default function DisplayAllOrders() {
                 },
                 { title: 'Scheduled Day', field: 'scheduledDate' },
                 {
-                  title: 'Try Items Detail',
+                  title: 'Try Items & Pickup Shops',
                   field: 'tryItemsSummary',
                   render: (rowData) => (
-                    <Typography sx={{ fontSize: '0.8rem', maxWidth: 220, color: '#475569' }}>
-                      {rowData.tryItemsSummary || '-'}
-                    </Typography>
+                    <Box sx={{ maxWidth: 260 }}>
+                      <Typography sx={{ fontSize: '0.8rem', color: '#475569' }}>
+                        {rowData.tryItemsSummary || '-'}
+                      </Typography>
+                      {rowData.shopsSummary && (
+                        <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#065f46', mt: 0.3 }}>
+                          Pickup: {rowData.shopsSummary}
+                        </Typography>
+                      )}
+                    </Box>
                   ),
                 },
                 {

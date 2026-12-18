@@ -10,7 +10,7 @@ from .security import failure
 
 def save_product(request, instance=None, image_only=False):
     from .upload_security import sanitize_filename, prepare_stored_image
-    fields = ['icon'] if image_only else ['maincategoryid','subcategoryid','brandid','productname','description','keywords']
+    fields = ['icon'] if image_only else ['maincategoryid','subcategoryid','brandid','productname','description','keywords','shopkeeper']
     if instance is None: fields.append('icon')
     raw_icon = request.FILES.get('icon') or request.data.get('icon')
     if hasattr(raw_icon, 'name') and hasattr(raw_icon, 'read'):
@@ -27,6 +27,10 @@ def save_product(request, instance=None, image_only=False):
                 payload[key] = str(raw_kw).strip()
             elif instance is None:
                 payload[key] = ''
+        elif key == 'shopkeeper':
+            raw_shop = request.data.get('shopkeeper')
+            if raw_shop is not None:
+                payload[key] = str(raw_shop).strip() or None
         else:
             payload[key] = request.data.get(key)
     serializer = ProductSerializer(instance, data=payload, partial=image_only or instance is not None)
@@ -50,7 +54,7 @@ def save_product(request, instance=None, image_only=False):
         'status': True,
         'message': 'Product saved successfully.',
         'id': saved.pk,
-        'product': ProductGetSerializer(saved).data,
+        'product': ProductGetSerializer(saved, context={'include_shop': True}).data,
     })
 
 @api_view(['POST'])
@@ -65,7 +69,7 @@ def mysubcategory_list_by_maincategoryid(request):
 
 def catalog_products():
     # Aggregate once rather than issuing six queries for every product.
-    return Product.objects.select_related('maincategoryid', 'subcategoryid', 'brandid').annotate(
+    return Product.objects.select_related('maincategoryid', 'subcategoryid', 'brandid', 'shopkeeper').annotate(
         catalog_variant_count=Count('productdetails', distinct=True),
         catalog_review_count=Count('productdetails__productreview', distinct=True),
         catalog_avg_rating=Avg('productdetails__productreview__rating'),
@@ -79,7 +83,7 @@ def catalog_products():
 @api_view(['GET'])
 def Product_List(request):
     rows=catalog_products()
-    return JsonResponse({'status':True,'data':ProductGetSerializer(rows,many=True).data})
+    return JsonResponse({'status':True,'data':ProductGetSerializer(rows,many=True,context={'include_shop': True}).data})
 
 @api_view(['POST'])
 @transaction.atomic
@@ -155,7 +159,7 @@ def EditProduct_Data(request):
         'message': msg,
         'id': product.pk,
         'variants_updated': count,
-        'product': ProductGetSerializer(product).data,
+        'product': ProductGetSerializer(product, context={'include_shop': True}).data,
     })
 
 @api_view(['POST'])

@@ -114,7 +114,11 @@ def AdminOrderLifecycleList(request):
         try_orders = (
             TryOrder.objects.exclude(order_id__icontains='B8A58EAE81CE4A5CB74B')
             .select_related('finalorder')
-            .prefetch_related('tryorderitem_set', 'finalorder__finalorderitem_set')
+            .prefetch_related(
+                'tryorderitem_set__shopkeeper',
+                'tryorderitem_set__product_details__productid__shopkeeper',
+                'finalorder__finalorderitem_set',
+            )
             .order_by('-id')
         )
         if status_filter:
@@ -127,7 +131,7 @@ def AdminOrderLifecycleList(request):
 
         rows = [
             {
-                'try_order': TryOrderWithItemsSerializer(order).data,
+                'try_order': TryOrderWithItemsSerializer(order, context={'include_shop': True}).data,
                 'final_order': FinalOrderWithItemsSerializer(order.finalorder).data
                 if getattr(order, 'finalorder', None) else None,
             }

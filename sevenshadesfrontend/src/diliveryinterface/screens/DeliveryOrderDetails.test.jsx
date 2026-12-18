@@ -91,3 +91,45 @@ test('selection opens only after trial completed is saved', async () => {
   expect(await screen.findByRole('checkbox')).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Send Selection for Customer Approval' })).toBeEnabled();
 });
+
+test('renders pickup checklist grouped by partner shop and return handback guide', async () => {
+  const data = makeData();
+  data.try_order.tryorderitem_set = [
+    {
+      id: 1,
+      product_name: 'Blue Jeans',
+      size: '32',
+      color: 'Indigo',
+      line_total: 999,
+      stock_reserved: true,
+      status: 'RETURNED',
+      shop_code: 'SH01',
+      shop_name: 'Sharma Menswear',
+      shop_phone: '9811111111',
+      shop_address: 'Sadar Bazar, Jhansi',
+      sku: 'SH01-001-32',
+    },
+    {
+      id: 2,
+      product_name: 'White Shirt',
+      size: 'L',
+      color: 'White',
+      line_total: 899,
+      stock_reserved: true,
+      status: 'PURCHASED',
+      shop_code: 'SH02',
+      shop_name: 'Royal Garments',
+      shop_phone: '9822222222',
+      shop_address: 'Sipri Bazar, Jhansi',
+      sku: 'SH02-004-L',
+    },
+  ];
+  postData.mockResolvedValue({ status: true, data });
+  show();
+  expect(await screen.findByText(/Pickup Checklist by Shop \(2 Shops\)/)).toBeInTheDocument();
+  expect(screen.getByText('Sharma Menswear')).toBeInTheDocument();
+  expect(screen.getByText('Royal Garments')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /9811111111/ })).toHaveAttribute('href', 'tel:9811111111');
+  expect(screen.getByText(/Return-to-Shop Handback \(1\)/)).toBeInTheDocument();
+  expect(screen.getAllByText(/SH01 · Sharma Menswear/).length).toBeGreaterThanOrEqual(1);
+});

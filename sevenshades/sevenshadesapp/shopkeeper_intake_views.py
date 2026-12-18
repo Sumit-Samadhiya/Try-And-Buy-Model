@@ -104,6 +104,7 @@ def _serialize_shopkeeper(s):
         'address': s.address,
         'default_markup': s.default_markup,
         'is_active': s.is_active,
+        'product_count': getattr(s, 'catalog_product_count', None) if hasattr(s, 'catalog_product_count') else s.products.count(),
     }
 
 
@@ -146,7 +147,12 @@ def _serialize_intake_item(item, include_website_price=True):
 
 @api_view(['GET'])
 def Shopkeeper_List(request):
-    rows = Shopkeeper.objects.filter(is_active=True).order_by('shop_code', 'shop_name')
+    from django.db.models import Count
+    include_inactive = str(request.GET.get('include_inactive', '')).lower() in ('1', 'true', 'yes')
+    qs = Shopkeeper.objects.annotate(catalog_product_count=Count('products', distinct=True))
+    if not include_inactive:
+        qs = qs.filter(is_active=True)
+    rows = qs.order_by('shop_code', 'shop_name')
     return JsonResponse({'status': True, 'data': [_serialize_shopkeeper(r) for r in rows]})
 
 
@@ -174,6 +180,9 @@ def Shopkeeper_Save(request):
         shop.phone = phone
         shop.address = address
         shop.default_markup = default_markup
+        if 'is_active' in request.data:
+            raw_active = request.data.get('is_active')
+            shop.is_active = raw_active if isinstance(raw_active, bool) else str(raw_active).lower() in ('1', 'true', 'yes')
         shop.save()
     else:
         shop_code = str(request.data.get('shop_code') or '').strip().upper()[:20] or _next_shop_code()
@@ -501,6 +510,7 @@ def Intake_Publish(request):
             brandid=item.brandid,
             productname=item.product_name[:70],
             description=item.description[:150],
+            shopkeeper=item.shopkeeper,
             icon=first_photo,
         )
         sizes = item.sizes_json if isinstance(item.sizes_json, list) and item.sizes_json else [{'size': 'Free Size', 'qty': 1}]

@@ -1,4 +1,5 @@
 import { getData, postData } from '../../services/FetchDjangoApiServices';
+import { groupOrderItemsByShop } from '../../services/shopGrouping';
 
 const DELIVERY_TASKS_KEY = 'delivery_tasks_live_v1';
 const DELIVERY_AUTH_KEY = 'delivery_boy_auth_v1';
@@ -49,6 +50,7 @@ const mapAssignmentToTask = (assignment, index) => {
     trialType: 'Home Trial',
     feeAmount: tryOrder.try_fee || 0,
     status: mapAssignmentStatus(assignment.status),
+    pickupShops: groupOrderItemsByShop(tryOrder),
     items: tryItems.map((item) => ({
       id: item.id,
       name: item.product_name,
@@ -56,6 +58,11 @@ const mapAssignmentToTask = (assignment, index) => {
       size: item.size,
       color: item.color,
       price: item.line_total,
+      shopCode: item.shop_code || '',
+      shopName: item.shop_name || '',
+      shopPhone: item.shop_phone || '',
+      shopAddress: item.shop_address || '',
+      sku: item.sku || '',
     })),
     api: {
       assignment,
