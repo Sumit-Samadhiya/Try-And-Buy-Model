@@ -39,6 +39,21 @@ def CheckCostumerLogin(request):
 
 
 @api_view(['POST'])
+def CheckCustomerMobile(request):
+    """Lightweight lookup returning only whether a 10-digit customer mobile is registered."""
+    import re
+    digits = re.sub(r'\D', '', str(request.data.get('mobileno') or '').strip())
+    if len(digits) == 11 and digits.startswith('0'):
+        digits = digits[1:]
+    elif len(digits) == 12 and digits.startswith('91'):
+        digits = digits[2:]
+    if not re.fullmatch(r'[6-9]\d{9}', digits):
+        return failure('Enter a valid 10-digit Indian mobile number starting with 6–9.', 400)
+    exists = SignUp.objects.filter(mobileno=digits).exists()
+    return JsonResponse({'status': True, 'exists': bool(exists)})
+
+
+@api_view(['POST'])
 def FetchUserAddress(request):
     try:
         mobile = request.account.mobileno

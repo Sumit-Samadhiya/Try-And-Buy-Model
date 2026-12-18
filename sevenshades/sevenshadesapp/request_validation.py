@@ -80,6 +80,10 @@ ENDPOINT_SCHEMAS = {
         'required': ['phone'],
         'allowed': {'phone', 'caption', 'file_name'}
     },
+    'auth/check-mobile': {
+        'required': ['mobileno'],
+        'allowed': {'mobileno'}
+    },
     'fetch_user_address': {
         'required': [],
         'allowed': {'mobile', 'mobileno'}
@@ -598,7 +602,7 @@ def validate_request(endpoint, data, files):
         if key in errors:
             continue
 
-        if endpoint in ('auth/send-otp', 'auth/verify-otp', 'auth/send-whatsapp-otp', 'auth/verify-whatsapp-otp', 'auth/whatsapp-send-media') and key in ('phone', 'mobileno') and isinstance(value, str):
+        if endpoint in ('auth/send-otp', 'auth/verify-otp', 'auth/send-whatsapp-otp', 'auth/verify-whatsapp-otp', 'auth/whatsapp-send-media', 'auth/check-mobile') and key in ('phone', 'mobileno') and isinstance(value, str):
             digits = re.sub(r'\D', '', value.strip())
             if len(digits) == 11 and digits.startswith('0'):
                 digits = digits[1:]

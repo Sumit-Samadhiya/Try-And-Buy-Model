@@ -146,6 +146,8 @@ urlpatterns = [
     path('api/fetch_product_reviews', order_views.FetchProductReviews),
     path('api/banner_submit', banner_views.Banner_Submit),
     path('api/signup_submit', firebase_views.legacy_otp_disabled),
+    path('api/auth/check-mobile/', signup_views.CheckCustomerMobile),
+    path('api/auth/check-mobile', signup_views.CheckCustomerMobile),
     path('api/check_costumer_login', signup_views.CheckCostumerLogin),
     path('api/fetch_user_address', signup_views.FetchUserAddress),
     path('api/address_submit', signup_views.Address_Submit),

@@ -9,8 +9,11 @@ import { postData } from '../../services/FetchDjangoApiServices';
 jest.mock('../../services/FetchDjangoApiServices', () => ({
   getData: jest.fn(),
   prepareSession: jest.fn(() => Promise.resolve()),
+  warmBackend: jest.fn(),
+  warmWhatsApp: jest.fn(),
   postData: jest.fn(),
-  clearCachedAccounts: jest.fn()
+  clearCachedAccounts: jest.fn(),
+  clearCsrfToken: jest.fn()
 }));
 
 jest.mock('../../services/analytics', () => ({
@@ -36,6 +39,7 @@ function show(kind = 'login') {
           <Route path="/auth" element={<CustomerAuth kind={kind} />} />
           <Route path="/home" element={<div>Signed in home</div>} />
           <Route path="/signindisplay" element={<div>Sign in after verification</div>} />
+          <Route path="/signupdisplay" element={<CustomerAuth kind="signup" />} />
         </Routes>
       </MemoryRouter>
     </Provider>
@@ -63,37 +67,62 @@ afterEach(() => {
   cleanup();
 });
 
-test('invalid login fields show inline errors without a request', async () => {
+test('invalid phone on Step 1 shows inline error without a request', async () => {
   show();
-  await screen.findByText('Welcome back.');
+  await screen.findByText('Sign in or get started.');
+  expect(screen.queryByLabelText(/^Password/)).not.toBeInTheDocument();
 
   fill(/Mobile number/, '123');
-  fill(/^Password/, 'test');
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue', exact: true }));
   });
-  expect(await screen.findByText(/10-digit mobile/)).toBeInTheDocument();
+  expect(await screen.findByText(/10-digit Indian mobile/i)).toBeInTheDocument();
   expect(postData).not.toHaveBeenCalled();
 });
 
-test('password login signs in successfully with valid credentials', async () => {
-  postData.mockResolvedValueOnce({
-    status: true,
-    data: [{ mobileno: '9876543210', fname: 'Customer' }],
-    token: 'jwt-auth-token-123'
-  });
+test('new unregistered mobile redirects from Continue directly to Sign-Up with number pre-filled', async () => {
+  postData.mockResolvedValueOnce({ status: true, exists: false });
 
   show();
-  await screen.findByText('Welcome back.');
+  await screen.findByText('Sign in or get started.');
+
+  fill(/Mobile number/, '+91 9011223344');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Continue', exact: true }));
+  });
+
+  expect(postData).toHaveBeenCalledWith('auth/check-mobile', { mobileno: '9011223344' });
+  expect(await screen.findByText('Make yourself at home.')).toBeInTheDocument();
+  expect(screen.getByLabelText(/Mobile number/)).toHaveValue('9011223344');
+  expect(screen.getByText(/Finish creating your account for \+91 9011223344/i)).toBeInTheDocument();
+});
+
+test('password login signs in successfully after registered mobile Continue step', async () => {
+  postData
+    .mockResolvedValueOnce({ status: true, exists: true })
+    .mockResolvedValueOnce({
+      status: true,
+      data: [{ mobileno: '9876543210', fname: 'Customer' }],
+      token: 'jwt-auth-token-123'
+    });
+
+  show();
+  await screen.findByText('Sign in or get started.');
 
   fill(/Mobile number/, '9876543210');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Continue', exact: true }));
+  });
+
+  expect(await screen.findByText('Welcome back.')).toBeInTheDocument();
+  expect(screen.getByText('Forgot password?')).toBeInTheDocument();
   fill(/^Password/, 'MyValidPassword123');
 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }));
   });
 
-  expect(postData).toHaveBeenCalledWith('check_costumer_login', {
+  expect(postData).toHaveBeenNthCalledWith(2, 'check_costumer_login', {
     mobileno: '9876543210',
     password: 'MyValidPassword123'
   });
@@ -101,23 +130,29 @@ test('password login signs in successfully with valid credentials', async () => 
   expect(localStorage.getItem('sevenshades_token')).toBe('jwt-auth-token-123');
 });
 
-test('shows friendly error when login credentials fail', async () => {
-  postData.mockResolvedValueOnce({
-    status: false,
-    message: 'Invalid credentials'
-  });
+test('shows friendly error when login credentials fail on registered password step', async () => {
+  postData
+    .mockResolvedValueOnce({ status: true, exists: true })
+    .mockResolvedValueOnce({
+      status: false,
+      message: 'Invalid credentials'
+    });
 
   show();
-  await screen.findByText('Welcome back.');
+  await screen.findByText('Sign in or get started.');
 
   fill(/Mobile number/, '9998887776');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Continue', exact: true }));
+  });
+  await screen.findByText('Welcome back.');
   fill(/^Password/, 'WrongPassword123');
 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }));
   });
 
-  expect(postData).toHaveBeenCalledWith('check_costumer_login', {
+  expect(postData).toHaveBeenNthCalledWith(2, 'check_costumer_login', {
     mobileno: '9998887776',
     password: 'WrongPassword123'
   });
@@ -389,17 +424,22 @@ test('signup blocks numeric-only password before sending WhatsApp OTP', async ()
 
 test('login automatically recovers from 403 security token expiry once', async () => {
   postData
+    .mockResolvedValueOnce({ status: true, exists: true })
     .mockResolvedValueOnce({ status: false, httpStatus: 403, message: 'Security token expired or missing. Refresh and try again.' })
     .mockResolvedValueOnce({ status: true, data: [{ mobileno: '9876543210', fname: 'Customer' }], token: 'fresh-jwt' });
 
   show();
   fill(/Mobile number/, '9876543210');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Continue', exact: true }));
+  });
+  await screen.findByText('Welcome back.');
   fill(/^Password/, 'MyValidPassword123');
 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }));
   });
 
-  expect(postData).toHaveBeenCalledTimes(2);
+  expect(postData).toHaveBeenCalledTimes(3);
   expect(await screen.findByText('Signed in home')).toBeInTheDocument();
 });

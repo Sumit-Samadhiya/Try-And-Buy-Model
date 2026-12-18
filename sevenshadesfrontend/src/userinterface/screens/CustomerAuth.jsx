@@ -88,15 +88,16 @@ export default function CustomerAuth({ kind = 'login' }) {
   const isWhatsApp = signup || reset;
   const method = isWhatsApp ? 'whatsapp' : 'password';
 
-  const [form, setForm] = useState({
-    mobileno: '',
+  const [form, setForm] = useState(() => ({
+    mobileno: normalizeIndianMobile(location.state?.prefilledMobile || ''),
     fname: '',
     lname: '',
     emailid: '',
     password: '',
     confirm_password: '',
     otp: ''
-  });
+  }));
+  const [loginStep, setLoginStep] = useState('phone');
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState('');
   const [severity, setSeverity] = useState('error');
@@ -109,8 +110,15 @@ export default function CustomerAuth({ kind = 'login' }) {
   useEffect(() => {
     prepareSession?.()?.catch(() => {});
     warmBackend?.();
-    if (isWhatsApp) warmWhatsApp?.();
-  }, [isWhatsApp]);
+    if (isWhatsApp || kind === 'login') warmWhatsApp?.();
+  }, [isWhatsApp, kind]);
+
+  useEffect(() => {
+    const prefilled = normalizeIndianMobile(location.state?.prefilledMobile || '');
+    if (prefilled && !form.mobileno) {
+      setForm(old => ({ ...old, mobileno: prefilled }));
+    }
+  }, [location.state?.prefilledMobile, form.mobileno]);
 
   // Performance optimization: only tick interval when an active challenge exists
   useEffect(() => {
@@ -164,7 +172,7 @@ export default function CustomerAuth({ kind = 'login' }) {
         onChange={change(name)}
         error={!!errors[name]}
         helperText={errors[name] || options.helperText}
-        disabled={busy || (name === 'mobileno' && !!challenge)}
+        disabled={busy || (name === 'mobileno' && (!!challenge || (!isWhatsApp && loginStep === 'password')))}
         {...options}
       />
     );
@@ -336,6 +344,37 @@ export default function CustomerAuth({ kind = 'login' }) {
     }
   });
 
+  // Step 1 of Unified Sign-In: check whether the entered mobile number already has an account
+  const checkMobileAndContinue = () => run(async () => {
+    const cleanMobile = normalizeIndianMobile(form.mobileno);
+    if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
+      setErrors({ mobileno: 'Please enter a valid 10-digit Indian mobile number starting with 6–9.' });
+      return;
+    }
+
+    const res = await postAuthWithCsrfRecovery('auth/check-mobile', { mobileno: cleanMobile });
+    if (!res || !res.status) {
+      setResult(res || { message: 'Unable to check mobile number right now. Please try again.' });
+      return;
+    }
+
+    setErrors({});
+    setMessage('');
+    if (res.exists) {
+      setForm(old => ({ ...old, mobileno: cleanMobile, password: '' }));
+      setLoginStep('password');
+      return;
+    }
+
+    navigate('/signupdisplay', {
+      state: {
+        ...(location.state || {}),
+        prefilledMobile: cleanMobile,
+        fromSignInCheck: true
+      }
+    });
+  });
+
   // Main Submit Handler
   const submit = event => {
     event.preventDefault();
@@ -346,6 +385,11 @@ export default function CustomerAuth({ kind = 'login' }) {
       } else {
         verifyWhatsAppOtp();
       }
+      return;
+    }
+
+    if (loginStep === 'phone') {
+      checkMobileAndContinue();
       return;
     }
 
@@ -429,6 +473,8 @@ export default function CustomerAuth({ kind = 'login' }) {
                   ? 'Verifying WhatsApp code…'
                   : isWhatsApp && !challenge
                   ? 'Sending WhatsApp verification code…'
+                  : loginStep === 'phone'
+                  ? 'Checking your number…'
                   : 'Signing into your account…'
               }
               role="status"
@@ -443,19 +489,32 @@ export default function CustomerAuth({ kind = 'login' }) {
             YOUR DOORDRAPE ACCOUNT
           </Typography>
           <Typography component="h1" variant="h4" sx={{ fontWeight: 800, mt: 1, color: '#0f172a' }}>
-            {signup ? 'Make yourself at home.' : reset ? 'A fresh start.' : 'Welcome back.'}
+            {signup
+              ? 'Make yourself at home.'
+              : reset
+              ? 'A fresh start.'
+              : loginStep === 'password'
+              ? 'Welcome back.'
+              : 'Sign in or get started.'}
           </Typography>
           <Typography sx={{ color: '#64748b', mt: 1, mb: 3, fontSize: '15px' }}>
             {signup
               ? 'Create your account with instant WhatsApp verification.'
               : reset
               ? 'Verify your WhatsApp to set a new password.'
-              : 'Sign in with your mobile number and password.'}
+              : loginStep === 'password'
+              ? `Enter your password for +91 ${form.mobileno} to sign in.`
+              : 'Enter your mobile number to continue.'}
           </Typography>
 
           <Stack component="form" noValidate onSubmit={submit} spacing={2.5}>
             {location.state?.authMessage && kind === 'login' && (
               <Alert severity="success" sx={{ borderRadius: 2 }}>{location.state.authMessage}</Alert>
+            )}
+            {signup && location.state?.fromSignInCheck && form.mobileno && !message && (
+              <Alert severity="info" sx={{ borderRadius: 2 }}>
+                New to DoorDrape! Finish creating your account for +91 {form.mobileno}.
+              </Alert>
             )}
             {message && (
               <Alert
@@ -472,6 +531,7 @@ export default function CustomerAuth({ kind = 'login' }) {
                 {field('fname', 'First name', {
                   placeholder: 'e.g. Rahul',
                   autoComplete: 'given-name',
+                  autoFocus: Boolean(location.state?.fromSignInCheck),
                   inputProps: { maxLength: 70 }
                 })}
                 {field('lname', 'Last name (Optional)', {
@@ -483,13 +543,34 @@ export default function CustomerAuth({ kind = 'login' }) {
               </div>
             )}
 
-            {field('mobileno', 'Mobile number', {
-              type: 'tel',
-              placeholder: '10-digit mobile number',
-              autoComplete: 'tel-national',
-              inputProps: { inputMode: 'numeric', maxLength: 15 },
-              InputProps: { startAdornment: <InputAdornment position="start">+91</InputAdornment> }
-            })}
+            <Box>
+              {field('mobileno', 'Mobile number', {
+                type: 'tel',
+                placeholder: '10-digit mobile number',
+                autoComplete: 'tel-national',
+                autoFocus: !signup && !reset && loginStep === 'phone',
+                inputProps: { inputMode: 'numeric', maxLength: 15 },
+                InputProps: { startAdornment: <InputAdornment position="start">+91</InputAdornment> }
+              })}
+              {!isWhatsApp && loginStep === 'password' && (
+                <Box sx={{ mt: 0.75, textAlign: 'right' }}>
+                  <Button
+                    type="button"
+                    size="small"
+                    disabled={busy}
+                    onClick={() => {
+                      setLoginStep('phone');
+                      setForm(old => ({ ...old, password: '' }));
+                      setErrors({});
+                      setMessage('');
+                    }}
+                    sx={{ textTransform: 'none', fontWeight: 600, color: '#047857', p: 0, minWidth: 0 }}
+                  >
+                    Change mobile number
+                  </Button>
+                </Box>
+              )}
+            </Box>
 
             {signup && field('emailid', 'Email address (Optional)', {
               required: false,
@@ -499,9 +580,10 @@ export default function CustomerAuth({ kind = 'login' }) {
               inputProps: { maxLength: 70 }
             })}
 
-            {(signup || (reset && !!challenge) || method === 'password') && (
+            {(signup || (reset && !!challenge) || (!isWhatsApp && loginStep === 'password')) && (
               passwordField('password', reset ? 'New password' : 'Password', {
-                placeholder: 'At least 8 characters'
+                placeholder: 'At least 8 characters',
+                autoFocus: !isWhatsApp && loginStep === 'password'
               })
             )}
 
@@ -589,19 +671,31 @@ export default function CustomerAuth({ kind = 'login' }) {
                 ? 'Verify & create account'
                 : reset
                 ? 'Verify & reset password'
+                : loginStep === 'phone'
+                ? 'Continue'
                 : 'Sign in'}
             </Button>
           </Stack>
 
-          {!signup && !reset && (
+          {!signup && !reset && loginStep === 'password' && (
             <Box sx={{ mt: 2, textAlign: 'right' }}>
-              <Link className="auth-forgot" to="/forgotpassword">Forgot password?</Link>
+              <Link
+                className="auth-forgot"
+                to="/forgotpassword"
+                state={{ ...(location.state || {}), prefilledMobile: form.mobileno }}
+              >
+                Forgot password?
+              </Link>
             </Box>
           )}
 
           <Typography sx={{ mt: 3, textAlign: 'center', color: '#64748b', fontSize: '14px' }}>
             {signup || reset ? 'Already have an account? ' : 'New to Doordrape? '}
-            <Link className="auth-link" to={signup || reset ? '/signindisplay' : '/signupdisplay'} state={location.state}>
+            <Link
+              className="auth-link"
+              to={signup || reset ? '/signindisplay' : '/signupdisplay'}
+              state={{ ...(location.state || {}), prefilledMobile: form.mobileno }}
+            >
               {signup || reset ? 'Sign in' : 'Create an account'}
             </Link>
           </Typography>

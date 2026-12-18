@@ -365,3 +365,15 @@ class WhatsAppAuthTests(TestCase):
         )
         self.assertEqual(ok_res.status_code, 200)
         self.assertTrue(ok_res.json().get('success'))
+
+    def test_check_customer_mobile_registered_vs_new(self):
+        res_reg = self.client.post('/api/auth/check-mobile', {'mobileno': f'+91 {self.phone}'}, content_type='application/json')
+        self.assertEqual(res_reg.status_code, 200)
+        self.assertTrue(res_reg.json().get('exists'))
+
+        res_new = self.client.post('/api/auth/check-mobile', {'mobileno': '9011223344'}, content_type='application/json')
+        self.assertEqual(res_new.status_code, 200)
+        self.assertFalse(res_new.json().get('exists'))
+
+        res_bad = self.client.post('/api/auth/check-mobile', {'mobileno': '123'}, content_type='application/json')
+        self.assertEqual(res_bad.status_code, 400)
