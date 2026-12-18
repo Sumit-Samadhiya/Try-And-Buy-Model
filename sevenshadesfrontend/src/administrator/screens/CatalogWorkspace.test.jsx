@@ -326,4 +326,43 @@ test('subcategories marked for_both appear under both Men and Women in CatalogWo
   expect(screen.getByRole('combobox', { name: 'Subcategory' })).toHaveTextContent('Unisex Hoodies');
 });
 
+test('product list hides Quick Shopkeeper Intake and product form supports shopkeeper dropdown and + Shop quick-add', async () => {
+  const shop1 = { id: 1, shop_code: 'SH01', shop_name: 'Sharma Menswear' };
+  getData.mockImplementation(async endpoint => ({
+    status: true,
+    data: {
+      maincategory_list: [category],
+      mysubcategory_list: [sub],
+      brand_list: [brand],
+      product_list: [{ ...product, shopkeeper: 1, shopkeeper_info: shop1 }],
+      productdetails_list: [variant],
+      shopkeeper_list: [shop1],
+    }[endpoint],
+  }));
+
+  show({ list: true });
+  expect(await screen.findByText('Cotton shirt')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Quick Shopkeeper Intake/i })).not.toBeInTheDocument();
+  expect(screen.getByText('🏪 SH01 · Sharma Menswear')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '+ Add Product' }));
+  expect(await screen.findByRole('combobox', { name: /Partner Shopkeeper/i })).toBeInTheDocument();
+
+  postData.mockResolvedValueOnce({
+    status: true,
+    data: { id: 2, shop_code: 'SH02', shop_name: 'Royal Garments' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '+ Shop' }));
+  fireEvent.change(await screen.findByLabelText(/Shop Name/i), { target: { value: 'Royal Garments' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save Shopkeeper' }));
+
+  await waitFor(() => expect(postData).toHaveBeenCalledWith('shopkeeper_save', expect.objectContaining({
+    shop_name: 'Royal Garments',
+  })));
+  await waitFor(
+    () => expect(screen.getByRole('combobox', { name: /Partner Shopkeeper/i })).toHaveTextContent('SH02 · Royal Garments'),
+    { timeout: 4000 }
+  );
+}, 15000);
+
 

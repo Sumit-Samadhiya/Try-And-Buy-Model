@@ -21,6 +21,7 @@ const DisplayAllProduct = lazy(() => import('./DisplayAllProduct'));
 const ProductDetails = lazy(() => import('./ProductDetails'));
 const DisplayProductDetails = lazy(() => import('./DisplayProductDetails'));
 const Banner = lazy(() => import('./Banner'));
+const ShopkeepersManager = lazy(() => import('./ShopkeepersManager'));
 const DeliveryOps = lazy(() => import('./DeliveryOps'));
 const DisplayAllOrders = lazy(() => import('./DisplayAllOrders'));
 const Dashboard = lazy(() => import('./Dashboard'));
@@ -66,7 +67,7 @@ const theme = createTheme({
 const sections = [
   ['OVERVIEW', [['Quick Dashboard', 'dashboard'], ['Sales Report', 'sales'], ['Support Tickets', 'tickets'], ['Analytics & Tracking', 'analytics']]],
   ['OPERATIONS', [['Orders', 'orders'], ['Customers & Users', 'users'], ['WhatsApp OTP', 'whatsapp'], ['Payment Recovery', 'payment-recovery'], ['Delivery Ops', 'deliveryops'], ['Pincodes & Zones', 'pincodes']]],
-  ['CATALOG', [['Categories', 'category'], ['Subcategories', 'subcategory'], ['Brands', 'brand'], ['Products & Variants', 'displayallproduct'], ['Budget Bazaar Deals', 'budgetbazaar'], ['Coupons & Discounts', 'coupons'], ['Banners', 'banner']]],
+  ['CATALOG', [['Categories', 'category'], ['Subcategories', 'subcategory'], ['Brands', 'brand'], ['Shopkeepers', 'shopkeepers'], ['Products & Variants', 'displayallproduct'], ['Budget Bazaar Deals', 'budgetbazaar'], ['Coupons & Discounts', 'coupons'], ['Banners', 'banner']]],
 ];
 
 export default function AdminDashboard() {
@@ -324,6 +325,7 @@ export default function AdminDashboard() {
               <Route element={<ProductDetails />} path="/productdetails" />
               <Route element={<DisplayProductDetails />} path="/displayproductdetails" />
               <Route element={<Banner />} path="/banner" />
+              <Route element={<ShopkeepersManager />} path="/shopkeepers" />
               <Route element={<BudgetBazaarManager />} path="/budgetbazaar" />
               <Route element={<CouponManager />} path="/coupons" />
               <Route element={<DeliveryOps />} path="/deliveryops" />

@@ -5,7 +5,7 @@ import { getData, postData, downloadAdminFile } from '../../services/FetchDjango
 import { validateFields } from '../../services/validation';
 import imageUrl from '../../services/imageUrl';
 import { formatShopTag } from '../../services/shopGrouping';
-import ShopkeeperIntakePanel from './ShopkeeperIntakePanel';
+import { ShopkeeperDialog } from './ShopkeepersManager';
 import ShowcaseManager from './ShowcaseManager';
 import {
   loadCatalogDefaults,
@@ -186,8 +186,9 @@ function SizeMatrixSection({
   );
 }
 
-function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }) {
+function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel, onShopkeeperAdded }) {
   const api = endpoints(variant);
+  const [shopModalOpen, setShopModalOpen] = useState(false);
   const defaultBrandId = !variant && (catalog.brands || []).length === 1 ? String(catalog.brands[0].id) : '';
   const initial = () => {
     if (row) {
@@ -651,6 +652,7 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
   };
 
   return (
+    <>
     <Box component="form" onSubmit={submit}>
       <Stack spacing={2}>
         {message && <Alert severity="error">{message}</Alert>}
@@ -748,22 +750,33 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
               {select('brandid', 'Brand', catalog.brands, 'brandname', (variant && !row) || !!createdProductId)}
               {!variant && (
                 <Grid item xs={12} sm={6}>
-                  <TextField
-                    select
-                    fullWidth
-                    label="Partner Shopkeeper (Internal Pickup)"
-                    value={values.shopkeeper || ''}
-                    disabled={busy || !!createdProductId}
-                    helperText="Hidden from customers · helps Admin & Rider see pickup shop"
-                    onChange={event => update('shopkeeper', event.target.value)}
-                  >
-                    <MenuItem value="">Unassigned / Direct Warehouse</MenuItem>
-                    {(catalog.shopkeepers || []).map(shop => (
-                      <MenuItem key={shop.id} value={String(shop.id)}>
-                        {shop.shop_code} · {shop.shop_name}
-                      </MenuItem>
-                    ))}
-                  </TextField>
+                  <Stack direction="row" spacing={1} alignItems="flex-start">
+                    <TextField
+                      select
+                      fullWidth
+                      label="Partner Shopkeeper (Internal Pickup)"
+                      value={values.shopkeeper || ''}
+                      disabled={busy || !!createdProductId}
+                      helperText="Hidden from customers · helps Admin & Rider see pickup shop"
+                      onChange={event => update('shopkeeper', event.target.value)}
+                    >
+                      <MenuItem value="">Unassigned / Direct Warehouse</MenuItem>
+                      {(catalog.shopkeepers || []).map(shop => (
+                        <MenuItem key={shop.id} value={String(shop.id)}>
+                          {shop.shop_code} · {shop.shop_name}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      disabled={busy || !!createdProductId}
+                      onClick={() => setShopModalOpen(true)}
+                      sx={{ mt: 1, whiteSpace: 'nowrap', minHeight: 40, fontWeight: 700 }}
+                    >
+                      + Shop
+                    </Button>
+                  </Stack>
                 </Grid>
               )}
             </>
@@ -840,6 +853,20 @@ function ProductForm({ variant, row, parentProduct, catalog, onSaved, onCancel }
         </Stack>
       </Stack>
     </Box>
+    {!variant && (
+      <ShopkeeperDialog
+        open={shopModalOpen}
+        onClose={() => setShopModalOpen(false)}
+        onSaved={(newShop) => {
+          setShopModalOpen(false);
+          if (newShop?.id) {
+            onShopkeeperAdded?.(newShop);
+            update('shopkeeper', String(newShop.id));
+          }
+        }}
+      />
+    )}
+    </>
   );
 }
 
@@ -920,7 +947,6 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
   };
 
   const isVariantsTab = activeTab === 'variants';
-  const isIntakeTab = activeTab === 'intake';
   const isShowcaseTab = activeTab === 'showcase';
   const rawRows = catalog ? (isVariantsTab ? catalog.variants : catalog.products) : [];
 
@@ -964,6 +990,13 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
     setCreatingVariantFor(null);
     setCreatingNew(null);
     load();
+  };
+
+  const handleShopkeeperAdded = (newShop) => {
+    setCatalog(prev => prev ? {
+      ...prev,
+      shopkeepers: [...(prev.shopkeepers || []).filter(s => s.id !== newShop.id), newShop],
+    } : prev);
   };
 
   const remove = async () => {
@@ -1017,21 +1050,11 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
 
       {catalog && !list && (
         <Stack spacing={2}>
-          <Stack direction="row" gap={1}>
-            <Button variant={!isIntakeTab ? 'contained' : 'outlined'} size="small" onClick={() => setActiveTab(variant ? 'variants' : 'products')}>
-              Standard Form
-            </Button>
-            <Button variant={isIntakeTab ? 'contained' : 'outlined'} size="small" onClick={() => setActiveTab('intake')}>
-              📸 Shopkeeper Quick Intake
-            </Button>
-          </Stack>
-          {isIntakeTab ? (
-            <ShopkeeperIntakePanel catalog={catalog} onCatalogChanged={load} />
-          ) : isShowcaseTab ? (
+          {isShowcaseTab ? (
             <ShowcaseManager categories={catalog.categories} />
           ) : (
             <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>
-              <ProductForm variant={variant} catalog={catalog} onSaved={saved} />
+              <ProductForm variant={variant} catalog={catalog} onSaved={saved} onShopkeeperAdded={handleShopkeeperAdded} />
             </Paper>
           )}
         </Stack>
@@ -1040,7 +1063,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
       {catalog && list && (
         <>
           <Paper variant="outlined" sx={{ p: 2 }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ mb: (isIntakeTab || isShowcaseTab) ? 0 : 2 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ mb: isShowcaseTab ? 0 : 2 }}>
               <ButtonGroup size="small" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
                 <Button
                   variant={activeTab === 'products' ? 'contained' : 'outlined'}
@@ -1063,15 +1086,17 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
                 >
                   🌟 Homepage Showcase
                 </Button>
-                <Button
-                  variant={isIntakeTab ? 'contained' : 'outlined'}
-                  onClick={() => { setActiveTab('intake'); setPage(0); }}
-                  sx={{ fontWeight: 700 }}
-                >
-                  📸 Quick Shopkeeper Intake
-                </Button>
               </ButtonGroup>
               <Stack direction="row" gap={1} flexWrap="wrap">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  component={Link}
+                  to="/admindashboard/shopkeepers"
+                  sx={{ fontWeight: 700, textTransform: 'none' }}
+                >
+                  🏪 Manage Shopkeepers
+                </Button>
                 <Button
                   size="small"
                   variant="contained"
@@ -1094,7 +1119,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
               </Stack>
             </Stack>
 
-            {!(isIntakeTab || isShowcaseTab) && (
+            {!isShowcaseTab && (
               <Stack direction={{ xs: 'column', md: 'row' }} gap={2}>
                 <TextField label="Search products" size="small" value={filters.q} onChange={e => change('q', e.target.value)} />
                 <TextField select size="small" label="Category" sx={{ minWidth: 150 }} value={filters.category} onChange={e => change('category', e.target.value)}>
@@ -1124,9 +1149,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
             )}
           </Paper>
 
-          {isIntakeTab ? (
-            <ShopkeeperIntakePanel catalog={catalog} onCatalogChanged={load} />
-          ) : isShowcaseTab ? (
+          {isShowcaseTab ? (
             <ShowcaseManager categories={catalog.categories} />
           ) : (
             <Paper variant="outlined">
@@ -1263,7 +1286,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
         <DialogContent>
           {catalog && (
             <Box sx={{ pt: 1 }}>
-              <ProductForm variant={false} catalog={catalog} onSaved={saved} onCancel={() => setCreatingNew(null)} />
+              <ProductForm variant={false} catalog={catalog} onSaved={saved} onShopkeeperAdded={handleShopkeeperAdded} onCancel={() => setCreatingNew(null)} />
             </Box>
           )}
         </DialogContent>
@@ -1311,6 +1334,7 @@ export default function CatalogWorkspace({ variant = false, list = false }) {
                 row={selected}
                 catalog={catalog}
                 onSaved={saved}
+                onShopkeeperAdded={handleShopkeeperAdded}
                 onCancel={() => setSelected(null)}
               />
             </Box>
